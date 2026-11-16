@@ -30,8 +30,8 @@ def poster_rows(data, count):
             raise ValueError('posterRows entries must be objects')
         indices = event_indices(row.get('eventIndices'), count, 'posterRows.eventIndices')
         caption = row.get('caption')
-        if not isinstance(caption, str) or not 4 <= len(caption.strip()) <= 10:
-            raise ValueError('row captions require 4-10 characters, never truncate')
+        if not isinstance(caption, str) or not 4 <= len(caption.strip()) <= 40:
+            raise ValueError('row captions require 4-40 characters, never truncate')
         normalized.append({'eventIndices': indices, 'caption': caption.strip()})
         all_indices.extend(indices)
     if all_indices != list(range(1, count + 1)):

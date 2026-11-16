@@ -1,6 +1,6 @@
 {
   "name": "diary-workbench",
-  "version": "0.1.10",
+  "version": "0.1.40",
   "description": "本地日记工作台与原创黑白日记 Skill",
   "skills": "./skills/",
   "interface": {

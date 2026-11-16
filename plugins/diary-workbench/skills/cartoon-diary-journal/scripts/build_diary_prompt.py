@@ -374,8 +374,12 @@ def validate_brief(data, base, preview=False, graph=None):
     if not isinstance(data.get("protagonistId"), str) or data["protagonistId"] not in ids:
         raise ValueError("protagonistId must identify an explicit character")
     refs = data.get("references")
-    if not isinstance(refs, list) or not refs:
-        raise ValueError("references must be a non-empty list")
+    description_onboarding = kind == 'onboarding' and preview and all(
+        c.get('identitySource', {}).get('type') in {'description', 'fictional'}
+        and isinstance(c['identitySource'].get('description'), str)
+        and c['identitySource']['description'].strip() for c in normalized_chars)
+    if not isinstance(refs, list) or (not refs and not description_onboarding):
+        raise ValueError("references required unless preview onboarding has an explicit authored identitySource")
     resolved, roles, user_photo_paths = [], set(), set()
     for ref in refs:
         if not isinstance(ref, dict) or not isinstance(ref.get("role"), str) or ref["role"] not in ROLES:
@@ -402,7 +406,7 @@ def validate_brief(data, base, preview=False, graph=None):
         resolved.append(item)
     validate_photo_archive(data, base, user_photo_paths)
     needed = {"identity-source"} if kind == "onboarding" else ({"identity-approved"} if not preview else {"identity-draft", "identity-approved"})
-    if not roles.intersection(needed):
+    if not roles.intersection(needed) and not description_onboarding:
         raise ValueError("missing identity reference role: " + "/".join(sorted(needed)))
     from diary_style_lock import DEFAULT_VERSION, attach
     style_request = data.get('styleLock', {'version': DEFAULT_VERSION})
@@ -432,15 +436,30 @@ def validate_brief(data, base, preview=False, graph=None):
             raise ValueError("event must be an object")
         if any(key in event for key in ("images", "sourceImages", "source_images")):
             raise ValueError("declare all event images in references with role scene")
-        e = {k: require_text(event, k, n) for k, n in (("scene", 180), ("caption", 10), ("emotion", 40))}
+        e = {k: require_text(event, k, n) for k, n in (("scene", 180), ("caption", 40), ("emotion", 40))}
         if len(e["caption"]) < 4:
-            raise ValueError("caption must contain 4-10 characters")
+            raise ValueError("caption must contain 4-40 characters")
         e["bubble"] = optional_text(event.get("bubble"), "bubble", 6)
         cids = event.get("characters")
         if not isinstance(cids, list) or not cids or any(not isinstance(c, str) or c not in ids for c in cids) or len(set(cids)) != len(cids):
             raise ValueError("event characters must be unique registered IDs")
         e["characters"] = cids
         e['referenceIds'] = event.get('referenceIds', [])
+        wardrobe = event.get('wardrobe', {})
+        if not isinstance(wardrobe, dict) or set(wardrobe) - set(cids):
+            raise ValueError('wardrobe must map visible character IDs to scene clothing facts')
+        e['wardrobe'] = {}
+        for cid, clothing in wardrobe.items():
+            if not isinstance(clothing, dict) or set(clothing) - {'description', 'basis', 'referenceIds'}:
+                raise ValueError('wardrobe requires description, basis and optional referenceIds')
+            photo_ids = clothing.get('referenceIds', [])
+            if (not isinstance(photo_ids, list) or any(not isinstance(rid, str) for rid in photo_ids)
+                    or len(photo_ids) != len(set(photo_ids))
+                    or any(rid not in e['referenceIds'] for rid in photo_ids)):
+                raise ValueError('wardrobe referenceIds must be unique scene references mapped to this event')
+            e['wardrobe'][cid] = {'description': require_text(clothing, 'description', 240),
+                                  'basis': require_text(clothing, 'basis', 160),
+                                  'referenceIds': photo_ids}
         for field, allowed in (("eye_state", EYES), ("intensity", {"mild", "medium", "strong"}), ("eyebrows", {"none", "raised", "furrowed"})):
             if not isinstance(event.get(field), str) or event[field] not in allowed:
                 raise ValueError(field + " must be explicitly authored from allowed values")
@@ -486,6 +505,8 @@ def validate_identity_coverage(brief):
         allowed_roles = {'identity-draft', 'identity-approved'}
     for character in brief['characters']:
         character_id = character['id']
+        if brief['kind'] == 'onboarding' and brief['role'] == 'draft-preview' and character.get('identitySource', {}).get('type') in {'description', 'fictional'} and character['identitySource'].get('description', '').strip():
+            continue
         if not any(reference['role'] in allowed_roles
                    and ('characterIds' not in reference or character_id in reference['characterIds'])
                    for reference in brief['references']):
@@ -552,17 +573,25 @@ def build_prompt(brief):
                      'around a small necessary prop; no full rooms, panoramic counters, walls or floors filling a band. '
                      'Local composition fits complete scenes without cropping and adds paper rules and Yozai text. '
                      'Do not draw dates, titles, captions, bubbles, labels, letters, numbers or paper lines.')
-    prompt = "\n".join([purpose, "Draft preview is not identity approval; never label it confirmed.", rules,
-        "HARD IDENTITY AND STYLE LOCK (zero-tolerance acceptance): preserve each mapped character's recognizable visible features from that character's own uploaded source image or user-approved identity card, including face silhouette, hairline/hairstyle, glasses, age presentation, body type and clothing/accessory anchors. Do not transfer features between people. Use the approved master and every mandatory Reference image as binding, component-specific visual constraints. Recognizability MUST be expressed within that approved style: simplify nonessential hair strands, fur, fabric texture, photographic lighting and background detail; do not reproduce every photographic detail or a whole example character. Never simplify away identity anchors or introduce a visibly different face, age/body proportion, line language or expression. If any required anchor or expression is visibly wrong, the result fails review and must not be called complete. Compare and translate feature-by-feature.",
-        "Identity translation: preserve observed face silhouette, hair, glasses, clothing and body shape from each person's own photo/card. Keep the round-face baseline, short non-drooping open nose with upper gap, equal ROUND dot eyes of equal diameter, modest eye spacing, outermost small ear. All open pupils are true circles, never ovals. Mouth stays visibly below and separate from the nose, in the lower face. No separate neck: visible jaw/clothing boundary, side-facing body, fine white double-line limbs; far arm hidden unless action exposes it. All skin and uninked clothing interiors are opaque pure white, without gray shading, gradients or texture. Fuller figures have a visible clothed belly curve. ageGroup and optional adult ageStage come only from user information, default unknown. Use age-proportions-v1 only for relative age/height; appearance-variants-v1 for observed hair/clothing/accessory variety; age-variety-example-v2 only as an open-ended face/age/body component reference, never as a roster, age assignment or complete identity; human-expression-reference-v6 for the corresponding emotion's eye/mouth design. The approved master always governs drawing language and geometry. Do not use expression-draft-v2. Children, adolescents and unknown ages have neutral loose tops. Only explicitly adult women may have a subtle clothed chest contour. Never infer age or add anatomical detail. For onboarding show full body AND face detail, no generated labels. Feature examples never substitute a user's identity.",
+    wardrobe_rule = ('SCENE WARDROBE PRIORITY: preserve the mapped person\'s face, hair, age presentation and body identity. '
+                     'Explicit clothing facts in the selected event and its wardrobe map override clothing in identity anchors, '
+                     'identity cards, component examples and generic top/clothing defaults. Card clothing is a fallback only. '
+                     'Use wardrobe.referenceIds as the visual source for this scene clothing. Never infer age from clothing. '
+                     'A bare upper-body scene has bare shoulders and continuous shoulder-to-arm contours: no sleeves, '
+                     'sleeve hems, collar, shirt hem or torso outline shaped like a T-shirt; keep anatomy neutral and simple. '
+                     'Do not add a garment to connect head/body or satisfy blackFill; use an existing visible allowed region. '
+                     'This is a scene costume change, not a new identity or approval of an altered identity card.')
+    prompt = "\n".join([purpose, "Draft preview is not identity approval; never label it confirmed.", wardrobe_rule, rules,
+        "IDENTITY PRESERVATION AND STYLE GUIDANCE (graded visual review): preserve each mapped character's recognizable visible features from that character's own uploaded source image or user-approved identity card, including face silhouette, hairline/hairstyle, glasses, age presentation, body type and stable accessory anchors. Preserve identity-card clothing only as a fallback when the selected event does not specify different clothing. Do not transfer features between people. Use the approved master and every mandatory Reference image as binding, component-specific visual constraints. Recognizability MUST be expressed within that approved style: simplify nonessential hair strands, fur, fabric texture, photographic lighting and background detail; do not reproduce every photographic detail or a whole example character. Never simplify away identity anchors or introduce a visibly different face, age/body proportion, line language or expression. Correct wrong actors, obvious identity mismatches, missing facts or broken anatomy. Minor stylistic differences are improvement notes, not automatic failure; keep editing locally until usable. Compare and translate feature-by-feature.",
+        "Identity translation: preserve observed face silhouette, hair, glasses and body shape from each person's own photo/card; clothing follows explicit selected-scene facts first, then the card as fallback. Keep the round-face baseline, short non-drooping open nose with upper gap, equal ROUND dot eyes of equal diameter, modest eye spacing, outermost small ear. All open pupils are true circles, never ovals. Mouth stays visibly below and separate from the nose, in the lower face. No separate neck: visible jaw/clothing boundary, side-facing body, fine white double-line limbs; far arm hidden unless action exposes it. All skin and uninked clothing interiors are opaque pure white, without gray shading, gradients or texture. Fuller figures have a visible clothed belly curve. ageGroup and optional adult ageStage come only from user information, default unknown. Use age-proportions-v1 only for relative age/height; appearance-variants-v1 for observed hair/clothing/accessory variety; age-variety-example-v2 only as an open-ended face/age/body component reference, never as a roster, age assignment or complete identity; human-expression-reference-v6 for the corresponding emotion's eye/mouth design. The approved master always governs drawing language and geometry. Do not use expression-draft-v2. Children, adolescents and unknown ages use neutral unaccentuated body contours. A loose top is only a fallback when scene clothing is unspecified; never invent one over explicitly bare shoulders or a bare upper body. Only explicitly adult women may have a subtle clothed chest contour. Never infer age or add anatomical detail. For onboarding show full body AND face detail, no generated labels. Feature examples never substitute a user's identity.",
         "Reference roles: identity-source supplies the character's uploaded source appearance; identity-draft is provisional; identity-approved locks the user-confirmed identity, never obsolete drawing geometry. Current master defines drawing grammar. geometry.human is the regular baseline; use geometry.bodyProfiles[bodyType].torsoWidth for the specified body type, keeping limbs fine. neckWidth=0 means no separate neck, NOT missing head/body boundary. Scene references supply the mapped environment, key objects and spatial relationships; simplify details without replacing the location. An identity card without characterIds is an explicitly shared lineup: use only event characters. Attach every listed image and use each only for its declared duty.",
-        "Limb structure: use the CURRENT limb-hand-foot-proportions-v2 image and updated 12-character appearance-unified-v5 image together as compulsory side-facing guides. On the native 1536x1024 limb reference, the adult exposed arm is about 24px and the child about 21px in outer width; scale with figure size, not as absolute pixels on every canvas. This slimmer revision supersedes the former 28/24px target. Do not revert to thick limbs or solid broad pant-leg columns. Head and torso face the side. Show the near arm and normally occlude the far arm; stagger near/far legs in depth instead of drawing a symmetrical front view. Exposed upper/lower arms AND upper/lower legs share exactly the same outerWidth=2*stroke+innerGap at the same character scale, including sitting, crossed legs, bent elbows, eating and holding pets. Match the attached slim double-line stems with a pure white interior. Preserve the original hand width, rounded finger shapes and compact side-facing oval shoe length from approved references; never thicken sleeves/pants into the stems, stretch the torso, or shrink hands/shoes together with the limbs. Keep the same black stroke weight everywhere. Every open endpoint is a semicircular round cap of radius half the stroke width, with rounded joins and NO thinning tail, pointed taper, triangular tip or square cap.",
+        "Limb structure: use the current limb component for double-line structure and hand/shoe relationships. Human exposed arms and legs are moderately thin and visually the same width for the same character. geometry is a design guide, not a pixel-equality acceptance gate. Preserve hands, shoes, identities and pose; allow natural rounded joints. Do not draw bulky tube limbs or extremely thin hairline sticks. Keep smooth, consistent black strokes and white interiors.",
         "Per-human blackFill is mandatory: use the mapped existing region from that person's card/plan as ONE main small solid-black patch, stable across scenes. Eyes, mouth cavities, tiny logos and outline strokes do not count as this patch. Never add a garment/accessory or blacken the entire hair to satisfy it. Unfilled interiors remain pure white. Check black ink separately within each visible character silhouette (exclude outside whitespace, props, background and other characters) AND the whole poster: target <=20%, hard maximum 30%. No new minimum percentage is implied. Animal markings follow their own identity; do not invent a black patch on pets. Props use simple recognizable outlines and usually 0-3 essential internal structure lines, not crosshatching, woven grids, food stippling or photographic fabric folds. Small detail breaks are allowed only with round, constant-width ends and without cutting critical character structure.",
         "Mandatory bundled reference pack (all must be attached for each visible human; master is not a substitute for component references):", fixed_pack,
         "Approved 24-expression vocabulary in chart order; map each visible human's intended emotion to the closest matching eye/mouth combination, preserving the described emotion. Do not add a third eye, unrelated wink, or expression detail absent from the selected match:", expression_map,
         text_plan,
         ("No text anywhere in style-lock illustration assets; all text is local composition." if 'styleLock' in brief else "Only header/title/caption/bubble/summary are renderable text; onboarding may label character names. All other metadata and scene descriptions are drawing instructions, never printed. No additional text."),
-        "Use each character's own species dimensions and observable identity anchors. Preserve hairstyle, clothing and accessories from identity references. Take nose shape, upper contour gap, eye structure and body proportions from the current master and canonical geometry, correcting conflicting old-card geometry even during onboarding or preview. Geometry dimensions use head width H as the unit. Per-character expressions override event expression for that character; event expression applies only to characters without an override. Never spread one person's emotion to a pet with its own override. Selected eye_state overrides neutral expression only: open eye dots remain circular, lids only occlude them, closed eyes remain arcs. Temporary eyebrows require an explicitly authored strong exaggerated expression. Mouth length/shape follows the authored emotion at its low rear-side position.",
+        "Use each character's own species dimensions and observable identity anchors. Preserve hairstyle and stable accessories from identity references; scene wardrobe and authored clothing facts override the card's fallback outfit. Take nose shape, upper contour gap, eye structure and body proportions from the current master and canonical geometry, correcting conflicting old-card geometry even during onboarding or preview. Geometry dimensions use head width H as the unit. Per-character expressions override event expression for that character; event expression applies only to characters without an override. Never spread one person's emotion to a pet with its own override. Selected eye_state overrides neutral expression only: open eye dots remain circular, lids only occlude them, closed eyes remain arcs. Temporary eyebrows require an explicitly authored strong exaggerated expression. Mouth length/shape follows the authored emotion at its low rear-side position.",
         json.dumps(render, ensure_ascii=False, indent=2)])
     prompt = prompt.replace('For onboarding show full body AND face detail, no generated labels.',
                             'For onboarding show exactly one complete full-body character on a square 1:1 canvas, no enlarged face detail, no generated labels.')
@@ -571,7 +600,7 @@ def build_prompt(brief):
     return prompt
 
 
-def generation_request(brief, scene=None, *, reference_dir=None, max_images=5, tile_edge=1200):
+def generation_request(brief, scene=None, *, reference_dir=None, max_images=5, tile_edge=1200, edit_source=None):
     """Return the exact built-in imagegen arguments, with a checked master first.
 
     This prepares inputs; only the actual tool invocation proves transmission.
@@ -612,8 +641,35 @@ def generation_request(brief, scene=None, *, reference_dir=None, max_images=5, t
                                  if k not in {'templateId','sceneCount','sceneBoxes'}}
     elif scene is not None:
         raise ValueError('--scene is only for diary')
-    prompt = build_prompt(selected)
-    if brief['kind'] == 'diary':
+    if edit_source is not None:
+        if brief['kind'] != 'diary':
+            raise ValueError('--edit-source requires a selected diary scene')
+        edit_source = Path(edit_source).resolve()
+        image_signature(edit_source, '--edit-source')
+        target = {'id': 'edit-target', 'path': str(edit_source), 'role': 'edit-target', 'origin': 'task-asset'}
+        event = selected['events'][0]
+        wardrobe_refs = {rid for facts in event.get('wardrobe', {}).values()
+                         for rid in facts.get('referenceIds', [])}
+        selected['references'] = [selected['references'][0], target] + [
+            r for r in selected['references'][1:]
+            if r['role'].startswith('identity-') or r.get('id') == 'limb-hand-foot-proportions-v1'
+            or r.get('id', '').startswith(('cat-', 'dog-'))
+            or (r['role'] == 'scene' and r.get('id') in wardrobe_refs)]
+        prompt = '\n'.join([
+            'EDIT THE SECOND ATTACHMENT, the existing isolated scene. The first attachment is the drawing master, not a replacement identity.',
+            'Preserve all correct existing composition, action, people, pets, recognizable faces, hair, glasses, props and object count. Preserve clothing only when it is not targeted by the authored corrections. Requested scene facts override incorrect parts of the edit target and clothing in the identity card. Do not design an unrelated scene or copy a person from a component sheet.',
+            'Make only the requested local corrections. Human exposed arms AND legs should be moderately slimmer than the existing scene and visibly the same thickness for the same person. Use smooth paired black outlines with a white interior; reduce the gap, not the outline weight. Bent and straight segments use the same width. Keep hands and shoes their current sizes. Avoid extreme hairline stick limbs.',
+            'Use geometry.armWidth as a design guide relative to head width, not a pixel-perfect requirement. Preserve facial identity and expressions; do not rework heads, bodies or clothes merely to match a numerical proportion. Explicit body-or-clothing corrections must still be made.',
+            'True transparent exterior with generous margins; clean opaque WHITE interiors, no gray halo, shading, labels, paper, captions or panels. Keep complete heads, hands, feet, ears, paws, tails and key props. Return only the one edited scene.',
+            'Scene and local correction facts: ' + event['scene'],
+            'Scene wardrobe overrides (identity-card clothes are fallback only): ' + json.dumps(event.get('wardrobe', {}), ensure_ascii=False),
+            'Preserve: ' + '; '.join(event.get('must_keep', [])),
+            'Characters: ' + json.dumps(selected['characters'], ensure_ascii=False),
+            'Design geometry: ' + json.dumps(selected['geometry'], ensure_ascii=False),
+        ])
+    else:
+        prompt = build_prompt(selected)
+    if brief['kind'] == 'diary' and edit_source is None:
         prompt += ('\nDraw exactly ONE isolated vignette, not a poster, strip, grid or contact sheet. '
                    'Transparent exterior with generous transparent margins on every side; opaque WHITE interiors. '
                    'One clear action focus with minimum props, entire heads/feet/tails intact. '
@@ -626,6 +682,11 @@ def generation_request(brief, scene=None, *, reference_dir=None, max_images=5, t
         from diary_reference_boards import pack_request
         request = pack_request(request, selected['references'], reference_dir,
                                max_images=max_images, tile_edge=tile_edge, scene=scene)
+        if edit_source is not None:
+            manifest_path = Path(reference_dir) / 'manifest.json'
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            manifest['editSource'] = str(edit_source)
+            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return request
 
 def main():
@@ -635,6 +696,7 @@ def main():
     parser.add_argument("--graph", type=Path, help="Optional legacy graph; explicit species still required")
     parser.add_argument("--preview", action="store_true", help="User-requested draft; never grants approval")
     parser.add_argument("--scene", type=int, help="Generate one isolated diary event, 1-based")
+    parser.add_argument('--edit-source', type=Path, help='Existing isolated scene to correct locally, preserving its content and identity')
     parser.add_argument("--request-output", type=Path, help="Exact imagegen argument JSON; use these attachments in the tool call")
     parser.add_argument('--max-reference-images', type=int, default=5, help='Actual tool attachment limit; automatically pack all sources (default 5)')
     parser.add_argument('--reference-tile-edge', type=int, default=1200, help='Reference board cell edge; at least 1024, increase if guides are not readable')
@@ -648,10 +710,11 @@ def main():
                 raise ValueError('request, prompt and input brief paths must be different')
             reference_dir = args.request_output.with_name(args.request_output.stem + '-references')
             request = generation_request(brief, args.scene, reference_dir=reference_dir,
-                                         max_images=args.max_reference_images, tile_edge=args.reference_tile_edge)
+                                         max_images=args.max_reference_images, tile_edge=args.reference_tile_edge,
+                                         edit_source=args.edit_source)
             prompt = request['prompt']
             args.request_output.write_text(json.dumps(request, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-        elif args.scene is not None:
+        elif args.scene is not None or args.edit_source is not None:
             raise ValueError('--scene requires --request-output')
         if args.output:
             if args.output.resolve() == args.brief.resolve():

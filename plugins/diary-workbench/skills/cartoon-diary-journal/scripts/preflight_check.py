@@ -445,10 +445,12 @@ def main() -> int:
                 request = json.loads(request_path.read_text(encoding='utf-8'))
                 manifest_path = request_path.with_name(request_path.stem + '-references') / 'manifest.json'
                 manifest = verify_pack(request, manifest_path)
-                logical = generation_request(validated, manifest['scene'])
+                logical = generation_request(validated, manifest['scene'], edit_source=manifest.get('editSource'))
                 if manifest['logicalRequestSha256'] != request_hash(logical):
                     raise ValueError('exported request differs from the current brief: ' + str(request_path))
                 expected = [r for r in validated['references'] if r['path'] in logical['referenced_image_paths']]
+                if manifest.get('editSource'):
+                    expected.append({'id': 'edit-target', 'path': manifest['editSource'], 'role': 'edit-target', 'origin': 'task-asset'})
                 verify_pack(request, manifest_path, expected)
                 print(f"PASS  reference packing ({manifest['sourceCount']} sources, {len(request['referenced_image_paths'])} attachments): {request_path}")
         except (OSError, ValueError, KeyError, TypeError) as exc:

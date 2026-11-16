@@ -21,14 +21,16 @@ function IdentitySources({ job, stale, inputKey, onAction }) {
   }
   async function retry() {
     setSending(true);
-    try { await onAction(job, 'retry', { inputKey, identitySources: Object.entries(sources).map(([id, photo]) => ({ id, photo, description: descriptions[id] || '' })) }); }
+    try { await onAction(job, 'retry', { inputKey, identitySources: job.identityContext.filter(item => sources[item.id] || descriptions[item.id]?.trim()).map(({ id }) => ({ id, ...(sources[id] ? { photo: sources[id] } : {}), description: descriptions[id] || '' })) }); }
     finally { setSending(false); }
   }
-  return <div className="identity-supplement"><h4>补充角色照片</h4>
+  return <div className="identity-supplement"><h4>认识一下新角色</h4>
     <div className="identity-source-controls"><label><span className="sr-only">选择角色</span><select value={selectedId} disabled={sending || stale} onChange={event => setSelectedId(event.target.value)}><option value="">选择角色</option>{job.identityContext.map(item => <option key={item.id} value={item.id}>{item.name}{sources[item.id] ? ' · 已添加' : ''}</option>)}</select></label><span className="muted">仅用于识别角色</span></div>
     <div className="identity-source-photo"><button className="upload-button" disabled={!character || sending || stale} onClick={() => uploadInput.current.click()} aria-label={character ? `添加${character.name}的照片` : '先选择角色再添加照片'}><PlusIcon size={24} /><span>{photo ? '更换照片' : '添加照片'}</span></button>{photo ? <Photo photo={{ name: photo.name, source: photo.original }} /> : null}<input ref={uploadInput} type="file" accept={imageAccept} hidden aria-label="选择角色照片文件" onChange={event => { if (character) upload(character, event.target.files[0]); event.target.value = ''; }} /></div>
-    {photo ? <details className="identity-position"><summary>合照位置（选填）</summary><input aria-label={`${character.name}在照片中的位置`} placeholder="如：左侧戴眼镜的人" value={descriptions[selectedId] || ''} onChange={event => setDescriptions(previous => ({ ...previous, [selectedId]: event.target.value }))} /></details> : null}
-    {error ? <p className="job-error" role="alert">{error}</p> : null}<button className="primary" disabled={stale || sending || !Object.keys(sources).length} onClick={retry}>{sending ? '正在提交…' : '继续生成'}</button>
+    {character ? <label className="identity-description">外貌描述（不上传照片也可以）<textarea maxLength={1000} disabled={sending || stale} aria-label={`${character.name}的外貌描述`} placeholder="如：短卷发、圆框眼镜、偏瘦。也可描述一个虚构形象；合照请说明位置。" value={descriptions[selectedId] || ''} onChange={event => setDescriptions(previous => ({ ...previous, [selectedId]: event.target.value }))} /></label> : null}
+    {photo ? <button disabled={sending} onClick={() => setSources(previous => { const next = { ...previous }; delete next[selectedId]; return next; })}>移除这张参考照片</button> : null}
+    <p className="muted">可用昵称。生成时，所选照片或描述会交给当前 AI 平台；角色草稿由你确认后沿用。</p>
+    {error ? <p className="job-error" role="alert">{error}</p> : null}<button className="primary" disabled={stale || sending || !job.identityContext.some(item => sources[item.id] || descriptions[item.id]?.trim())} onClick={retry}>{sending ? '正在提交…' : '继续生成'}</button>
   </div>;
 }
 
@@ -44,7 +46,7 @@ function PendingRequest({ job, onAction }) {
 }
 function JobPreview({ job, stale, inputKey, onAction }) {
   const finalPoster = !stale && ['ready', 'archiving', 'archived'].includes(job.status) && job.posterUrl;
-  const statusText = stale ? '内容已更新，请重新生成。' : generationStatus(job) || ( job.status === 'queued' ? '等待生成…' : job.status === 'waiting' ? '需要你确认后继续。' : job.status === 'archiving' ? '正在保存…' : busyStates.has(job.status) ? '正在生成…' : job.status === 'needs_input' ? '补充角色照片后继续。' : job.status === 'cancelled' ? '已取消生成。' : job.status === 'archived' ? job.archive?.mode === 'obsidian' ? '已保存，并同步日记本。' : '已存入测试库。' : '海报暂未生成，请重试。');
+  const statusText = stale ? '内容已更新，请重新生成。' : generationStatus(job) || ( job.status === 'queued' ? '等待生成…' : job.status === 'waiting' ? '需要你确认后继续。' : job.status === 'archiving' ? '正在保存…' : busyStates.has(job.status) ? '正在生成…' : job.status === 'needs_input' ? '补充角色资料后继续。' : job.status === 'cancelled' ? '已取消生成。' : job.status === 'archived' ? job.archive?.mode === 'obsidian' ? '已保存，并同步日记本。' : '已保存到本地日记库。' : '海报暂未生成，请重试。');
   return <div className={`job-preview${finalPoster ? ' has-poster' : ''}`}>{!finalPoster || job.status !== 'ready' ? <p className="job-state muted" role="status">{statusText}</p> : null}
     {!stale && job.pending ? <PendingRequest key={job.pending.id} job={job} onAction={onAction} /> : null}
     {!stale && job.status === 'needs_input' && job.identityContext?.length ? <IdentitySources job={job} stale={stale} inputKey={inputKey} onAction={onAction} /> : null}
@@ -62,9 +64,9 @@ export function Review({ draft, onEdit, execution, catalog, catalogLoading = fal
   const archivedEntry = !currentAttempt && (!events.length || unchangedHistory(draft, date)) ? catalog?.entries?.find(entry => entry.date === date && !entry.isBlank) : null;
   const hasContent = Boolean(events.length || archivedEntry || record?.exists);
   return <section className="review"><h2>日记预览</h2>
-    {execution.loading ? <p className="muted" role="status">正在连接…</p> : !execution.session ? <p className="muted" role="status">暂时无法生成，可返回继续填写。</p> : null}
-    {execution.error ? <p className="job-error" role="alert">暂时无法完成操作，请重试。</p> : null}
-    <section className="review-day" key={date} aria-label={`${dateLabel(date)}的日记预览`}><div className="review-heading"><div><h3>{dateLabel(date)}</h3>{hasContent ? <p className="muted">{archivedEntry ? archivedEntry.approval === 'draft' ? '已有海报 · 预览稿' : archivedEntry.posterSrc ? '已有日记' : '已有正文 · 尚无海报' : `${events.length} 件事 · ${photoCount(events)} 张图片`}</p> : null}</div>{hasContent && events.length && (job || archivedEntry?.posterSrc) ? <div className="job-actions"><button disabled={!execution.session?.skillAvailable || execution.submitting || catalogLoading || (job && busyStates.has(job.status))} onClick={() => job && job.inputKey === key && !busyStates.has(job.status) ? execution.action(job, 'retry', { inputKey: key }) : execution.generate(draft, [date], true)}>重新生成当天</button></div> : null}</div>
+    {!execution.session ? execution.loading ? <p className="muted" role="status">正在连接工作台…</p> : <p className="job-error" role="alert">{execution.connectionError || '工作台暂未连接；文字和图片已保留。'}</p> : !execution.session.skillAvailable ? <p className="job-error" role="alert">日记生成配置暂不可用；草稿已保留。</p> : null}
+    {execution.error ? <p className="job-error" role="alert">{execution.error}</p> : null}
+    <section className="review-day" key={date} aria-label={`${dateLabel(date)}的日记预览`}><div className="review-heading"><div><h3>{dateLabel(date)}</h3>{hasContent ? <p className="muted">{archivedEntry ? archivedEntry.approval === 'draft' ? '已有海报 · 预览稿' : archivedEntry.posterSrc ? '已有日记' : '已有正文 · 尚无海报' : `${events.length} 件事 · ${photoCount(events)} 张图片`}</p> : null}</div>{hasContent && events.length && (job || archivedEntry?.posterSrc) ? <div className="job-actions"><button disabled={!execution.session?.skillAvailable || execution.submitting || catalogLoading || (job && busyStates.has(job.status))} onClick={() => job && job.inputKey === key && !busyStates.has(job.status) ? execution.action(job, 'retry', { inputKey: key }) : execution.generate(draft, [date], true)}>{job && ['failed', 'interrupted', 'cancelled'].includes(job.status) ? '继续生成当天' : '重新生成当天'}</button></div> : null}</div>
       {archivedEntry ? <>
         {archivedEntry.posterSrc ? <PosterPreview src={record?.posterUrl || libraryLinks.asset(archivedEntry.posterSrc)} alt={`${dateLabel(date)}已有海报`} label="查看已有的完整海报" /> : <p className="muted">这一天还没有海报。</p>}
         {record ? <details><summary>查看事件与图片</summary>{record.events.map((event, index) => <article className="history-event" key={event.id}><h3>{event.unassigned ? '待关联图片' : `事件 ${index + 1}`}</h3>{event.text ? <p className="event-text">{event.text}</p> : null}{event.photos.length ? <div className="photo-list">{event.photos.map(photo => <Photo key={photo.id} photo={photo} />)}</div> : null}</article>)}</details> : null}

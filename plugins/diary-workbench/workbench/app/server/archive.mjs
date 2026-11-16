@@ -102,7 +102,8 @@ export function createArchive({ root, demoRoot, readerRoot, skill, python }) {
     const data = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
     if (!Array.isArray(data.entries) || new Set(data.entries.map(e => e.date)).size !== data.entries.length) throw Error('原书清单存在重复日期，不能归档。');
     const media = `entries/${job.date}-${job.result.sha256}.png`; await fs.mkdir(path.join(diary, 'entries'), { recursive: true }); await fs.copyFile(poster, path.join(diary, media));
-    const old = data.entries.find(e => e.date === job.date), castIds = job.characters.map(c => c.id);
+    const characters = job.characters.filter(c => !job.approval.omittedCharacters?.includes(c.id));
+    const old = data.entries.find(e => e.date === job.date), castIds = characters.map(c => c.id);
     const periodId = old?.periodId || 'workbench-diary';
     if (!data.periods.some(p => p.id === periodId)) data.periods.push({ id: periodId, title: '日常记录', startDate: job.date, endDate: job.date, summary: '', coverSrc: media });
     const period = data.periods.find(p => p.id === periodId);
@@ -117,7 +118,7 @@ export function createArchive({ root, demoRoot, readerRoot, skill, python }) {
     const previousReader = JSON.parse(await fs.readFile(path.join(staged, 'reader/data/manifest.json'), 'utf8'));
     let graphChanged = false;
     const assets = new Map();
-    for (const character of job.characters) {
+    for (const character of characters) {
       const known = data.characters.find(c => c.id === character.id), node = graph.nodes.find(c => c.id === character.id);
       const asset = await archiveCharacter(character, job.approval, source, [
         ...[node, known].map(record => ({ record, read: relative => safeFile(diary, decodeURIComponent(relative)) })),
@@ -141,12 +142,24 @@ export function createArchive({ root, demoRoot, readerRoot, skill, python }) {
     const documentInput = path.join(staged, 'document-input.json');
     await fs.writeFile(documentInput, JSON.stringify({ date: job.date, sourceText: brief.sourceText, body: input.events.map(e => e.text).filter(text => text.trim()).join('\n\n') || '这一天的图片记录。', title: brief.title, events: brief.events, poster, photoArchive: photos }));
     await execute(python, [fileURLToPath(new URL('../scripts/run-skill-document.py', import.meta.url)), path.join(path.dirname(skill), 'scripts/build_diary_document.py'), documentInput, '--output-dir', path.join(staged, 'notes')], { timeout: 180000 });
+    const note = await fs.readFile(path.join(staged, 'notes', job.date + '.md'), 'utf8');
+    const attachment = path.posix.dirname(decodeURIComponent(/!\[[^\]]*海报[^\]]*\]\(([^)]+)\)/.exec(note)[1]));
+    const photoManifest = JSON.parse(await fs.readFile(photos, 'utf8'));
+    let photoIndex = 0;
+    const events = input.events.map(event => ({ id: event.id, text: event.text, photos: event.photos.map(photo => {
+      const number = String(++photoIndex).padStart(3, '0'), original = photoManifest.photos[photoIndex - 1];
+      const single = photoManifest.storagePolicy === 'single-version-v1';
+      const relative = `${attachment}/${job.date}-照片-${number}${single ? path.extname(original.compressedPath) : '.jpg'}`;
+      return { id: `saved-${job.id}-${number}`, name: photo.name, relative,
+        originalRelative: single ? relative : `${attachment}/original/${number}/${path.basename(original.originalPath)}` };
+    }) }));
+    await fs.writeFile(path.join(staged, 'notes', job.date + '.record.json'), JSON.stringify({ date: job.date, body: input.events.map(e => e.text).join('\n\n'), events }));
     await execute(python, [path.join(path.dirname(skill), 'scripts/build_diary_reader.py'), bookFile, '--output-dir', path.join(staged, 'reader'), '--update-date', job.date], { timeout: 60000 });
     // Verify the reader actually references this exact final PNG before activating the staged library.
     const readerData = JSON.parse(await fs.readFile(path.join(staged, 'reader/data/manifest.json'), 'utf8'));
     // The canonical date updater deliberately leaves existing identities untouched.
     // Mirror only the versions explicitly confirmed above, without modifying the reader shell.
-    for (const character of job.characters) {
+    for (const character of characters) {
       const approved = data.characters.find(c => c.id === character.id), readerCharacter = readerData.characters.find(c => c.id === character.id);
       if (!readerCharacter) throw Error('3D 日记本缺少本次已确认角色。');
       const next = await writeCharacterAssets(path.join(staged, 'reader/data'), assets.get(character.id), previousReader.characters.find(c => c.id === character.id));

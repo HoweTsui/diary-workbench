@@ -4,6 +4,12 @@ const sharedStyles = `
 .workbench-back { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-width:44px; min-height:44px; padding:0 8px; flex-shrink:0; color:inherit; text-decoration:none; white-space:nowrap; border-radius:8px; font:14px system-ui,sans-serif; pointer-events:auto; }
 .workbench-back:hover { background:#f1f1f1; }
 .workbench-back:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+body[data-workbench-library] summary { list-style:none; }
+body[data-workbench-library] summary::-webkit-details-marker { display:none; }
+body[data-workbench-library] summary::marker { content:''; }
+body[data-workbench-library] summary::before { content:''; display:inline-block; width:7px; height:7px; margin-right:10px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); }
+body[data-workbench-library] details[open] > summary::before { transform:rotate(45deg); }
+body[data-workbench-library] select { appearance:none; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath d='m3 5 4 4 4-4' fill='none' stroke='%236b6b6b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important; background-position:right 9px center !important; background-repeat:no-repeat !important; padding-right:30px !important; }
 @media(max-width:620px) { .workbench-back span { display:none; } }
 `;
 const readerStyles = `
@@ -85,6 +91,7 @@ body[data-workbench-library="graph"] > .app:not(.inspector-open) > .close-inspec
   body[data-workbench-library="graph"] > .app { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
   body[data-workbench-library="graph"] > .app.inspector-open { grid-template-rows:minmax(240px,42dvh) minmax(0,1fr); }
   body[data-workbench-library="graph"] > .app.inspector-open > .close-inspector { top:calc(42dvh - 20px); left:10px; border-right:1.5px solid var(--ink); border-radius:8px; }
+  body[data-workbench-library="graph"] .close-inspector svg { transform:rotate(-90deg); }
   body[data-workbench-library="graph"] .graph-pane { min-height:240px; border-right:0; }
   body[data-workbench-library="graph"] .inspector { min-height:0; padding:18px 18px 24px; border:0; border-top:2px solid var(--ink); }
 }
@@ -98,6 +105,7 @@ const graphAdapter = `<script data-workbench-integration>
   const narrow = window.matchMedia('(max-width:900px)');
   toggle.setAttribute('aria-controls', 'inspector');
   toggle.setAttribute('aria-label', '人物卡');
+  toggle.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>人物卡';
   if (!narrow.matches) inspector.classList.add('open');
   toggle.addEventListener('click', event => {
     inspector.classList.toggle('open');
@@ -171,7 +179,7 @@ function fitGraphOnResize(html) {
 function makeInspectorCollapsible(html) {
   const before = '<button id="close-inspector" class="close-inspector" type="button" aria-label="关闭人物卡">×</button>';
   const inspector = '<aside class="inspector" id="inspector" aria-label="人物卡">';
-  const handle = '<button id="close-inspector" class="close-inspector" type="button" aria-label="收起人物卡" title="收起人物卡">×</button>\n';
+  const handle = '<button id="close-inspector" class="close-inspector" type="button" aria-label="收起人物卡" title="收起人物卡"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 5 7 7-7 7"/></svg></button>\n';
   if (!html.includes(before) || !html.includes(inspector)) throw new Error('人物卡收起按钮未找到，不能应用工作台适配');
   return html.replace(before, '').replace(inspector, handle + inspector);
 }

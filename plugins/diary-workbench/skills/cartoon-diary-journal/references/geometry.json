@@ -1,9 +1,9 @@
 {
   "stroke": 0.012,
-  "innerGap": 0.010,
-  "outerWidth": 0.034,
-  "armWidth": 0.034,
-  "legWidth": 0.034,
+  "innerGap": 0.051,
+  "outerWidth": 0.075,
+  "armWidth": 0.075,
+  "legWidth": 0.075,
   "human": {
     "noseWidth": 0.23,
     "noseHeight": 0.12,
@@ -20,9 +20,15 @@
     "footLength": 0.36
   },
   "bodyProfiles": {
-    "slender": {"torsoWidth": 0.32},
-    "regular": {"torsoWidth": 0.5},
-    "full": {"torsoWidth": 0.7}
+    "slender": {
+      "torsoWidth": 0.32
+    },
+    "regular": {
+      "torsoWidth": 0.5
+    },
+    "full": {
+      "torsoWidth": 0.7
+    }
   },
   "cat": {
     "headHeight": 0.85,

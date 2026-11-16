@@ -52,17 +52,26 @@ def pack_request(request, references, output_dir, *, max_images=5, tile_edge=120
         master = sources[0]
         paths.append(master['path'])
         attachments.append({'path': master['path'], 'sha256': master['sha256'], 'sources': [master]})
+        for source in sources[1:]:
+            if source['role'] == 'edit-target':
+                paths.append(source['path'])
+                attachments.append({'path': source['path'], 'sha256': source['sha256'], 'sources': [source]})
+        budget = max_images - len(attachments)
+        if budget < 1:
+            raise ValueError('local edits need separate master and target plus reference capacity')
         groups = {}
         for source in sources[1:]:
+            if source['role'] == 'edit-target':
+                continue
             role = source['role']
             duty = 'identity' if role.startswith('identity-') else role
             groups.setdefault(duty, []).append(source)
         buckets = list(groups.values())
         # Preserve duties where possible; if the actual tool budget is smaller,
         # labels and the manifest keep duties distinct within a shared board.
-        while len(buckets) > max_images - 1:
+        while len(buckets) > budget:
             buckets[-2].extend(buckets.pop())
-        while len(buckets) < max_images - 1:
+        while len(buckets) < budget:
             largest = max(range(len(buckets)), key=lambda i: len(buckets[i]))
             group = buckets[largest]
             if len(group) < 2:

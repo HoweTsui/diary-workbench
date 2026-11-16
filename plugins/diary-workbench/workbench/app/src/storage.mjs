@@ -1,3 +1,4 @@
+import { originalBlob, snapshotDraft } from './photo-bytes.mjs';
 import { imageMime } from './image-formats.mjs';
 let database;
 function open() {
@@ -16,26 +17,41 @@ export async function loadDraft() {
     request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
   });
 }
-export async function saveDraft(draft) {
-  const db = await open();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction('drafts', 'readwrite');
-    transaction.objectStore('drafts').put(draft, 'current'); transaction.oncomplete = resolve;
-    transaction.onerror = () => reject(transaction.error); transaction.onabort = () => reject(transaction.error);
+let saveQueue = Promise.resolve();
+export function saveDraft(draft) {
+  const operation = saveQueue.catch(() => {}).then(async () => {
+    const snapshot = await snapshotDraft(draft);
+    const db = await open();
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction('drafts', 'readwrite');
+      transaction.oncomplete = resolve;
+      transaction.onerror = event => reject(transaction.error || event.target?.error || Error('草稿事务已中止'));
+      transaction.onabort = () => reject(transaction.error || Error('草稿事务已中止'));
+      try { transaction.objectStore('drafts').put(snapshot.draft, 'current'); }
+      catch (error) { try { transaction.abort(); } catch {} reject(error); }
+    });
+    return snapshot;
   });
+  saveQueue = operation;
+  return operation;
 }
 export function dataUrl(blob) {
   return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error); reader.readAsDataURL(blob); });
 }
 export async function serializeDay(draft, date) {
-  return { date, events: await Promise.all((draft.days[date] || []).filter(event => event.text.trim() || event.photos.length).map(async event => ({
+  assertPhotosReady(draft, [date]);
+  return { date, photoStorage: 'single-version-v1', events: await Promise.all((draft.days[date] || []).filter(event => event.text.trim() || event.photos.length).map(async event => ({
     id: event.id, text: event.text,
     photos: await Promise.all(event.photos.map(async photo => {
-      const blob = photo.file || await fetch(photo.originalSource || photo.source).then(response => { if (!response.ok) throw new Error('原图片读取失败，尚未提交'); return response.blob(); });
+      const blob = await originalBlob(photo);
       const type = blob.type.startsWith('image/') ? blob.type : imageMime({ name: photo.name, type: blob.type });
-      return { name: photo.name, type, original: await dataUrl(blob.type === type ? blob : blob.slice(0, blob.size, type)), demo: !!photo.demo };
+      return { name: photo.name, type, original: await dataUrl(blob.type === type ? blob : blob.slice(0, blob.size, type)), demo: !!photo.demo, photoStorage: photo.photoStorage };
     })),
   }))) };
+}
+export function assertPhotosReady(draft, dates) {
+  const pending = dates.reduce((count, date) => count + (draft.days[date] || []).reduce((total, event) => total + event.photos.filter(photo => photo.photoProcessing).length, 0), 0);
+  if (pending) throw Object.assign(Error(`还有 ${pending} 张图片正在处理，请稍候。`), { code: 'DIARY_PHOTOS_PROCESSING' });
 }
 export async function exportDraft(draft) {
   const days = await Promise.all(draft.dates.map(date => serializeDay(draft, date)));

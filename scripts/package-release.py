@@ -1,4 +1,4 @@
-"""Package tracked default files only; never include dependencies or local data."""
+"""Package verified default files; never omit newly added plugin code."""
 import hashlib
 import json
 import subprocess
@@ -8,8 +8,18 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 subprocess.run(["node", "scripts/verify-default.mjs"], cwd=root, check=True)
 version = json.loads((root / "plugins/diary-workbench/plugin.json").read_text())["version"]
-files = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
-files = [name for name in files if name]
+report = json.loads((root / "package-report.json").read_text())
+files = {"plugins/diary-workbench/" + name for name in report["files"]}
+# The verified manifest is authoritative for plugin contents, including new
+# files that have not been staged. Keep repository documentation separately.
+for name in subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0"):
+    if name and not name.startswith(("plugins/", "artifacts/")) and (root / name).is_file():
+        files.add(name)
+for folder in ("docs", "scripts"):
+    for file in (root / folder).rglob("*"):
+        if file.is_file() and file.suffix in {".md", ".py", ".mjs", ".png"} and "__pycache__" not in file.parts:
+            files.add(file.relative_to(root).as_posix())
+files = sorted(files)
 assert files and "README.md" in files
 output = root / "artifacts"
 output.mkdir(exist_ok=True)

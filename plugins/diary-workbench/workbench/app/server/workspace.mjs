@@ -31,6 +31,47 @@ function bodyText(markdown, date) {
   return text.trim();
 }
 
+export async function localDiaryRecord(root, date) {
+  if (!validDate(date)) throw Error('日期无效。');
+  let notes;
+  try { notes = await fs.realpath(path.join(root, 'library/notes')); }
+  catch (error) { if (error.code === 'ENOENT') return { date, exists: false, events: [], photos: [] }; throw error; }
+  let markdown;
+  try { markdown = await fs.readFile(await insideFile(notes, date + '.md'), 'utf8'); }
+  catch (error) { if (error.code === 'ENOENT') return { date, exists: false, events: [], photos: [] }; throw error; }
+  const posterPath = /!\[[^\]]*海报[^\]]*\]\(([^)]+)\)/.exec(markdown)?.[1];
+  if (!posterPath) throw Error('本地日记缺少海报引用，原文仍保留。');
+  const poster = decodeURIComponent(posterPath), folder = path.posix.dirname(poster);
+  await insideFile(notes, poster);
+  let record;
+  try { record = JSON.parse(await fs.readFile(await insideFile(notes, date + '.record.json'), 'utf8')); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    // Compatibility with previously archived standalone diaries. No rewrite.
+    const body = bodyText(markdown, date), photos = [];
+    const files = await fs.readdir(path.join(notes, folder));
+    for (const name of files.filter(name => name.startsWith(date + '-照片-') && name.endsWith('.jpg')).sort()) {
+      const number = name.match(/-(\d+)\.jpg$/)[1], originalFolder = path.posix.join(folder, 'original', number);
+      const originals = await fs.readdir(path.join(notes, originalFolder));
+      if (originals.length !== 1) throw Error('本地照片原件不唯一，未猜测来源。');
+      photos.push({ id: `local-${date}-${number}`, name: originals[0], relative: path.posix.join(folder, name), originalRelative: path.posix.join(originalFolder, originals[0]) });
+    }
+    record = { date, body, events: [{ id: `local-${date}`, text: body, photos }] };
+  }
+  if (record.date !== date || !Array.isArray(record.events)) throw Error('本地日记事件记录无效。');
+  const media = relative => '/api/diary/library/notes/' + relative.split('/').map(encodeURIComponent).join('/');
+  const events = [];
+  for (const event of record.events) {
+    const photos = [];
+    for (const photo of event.photos) {
+      await insideFile(notes, photo.relative); await insideFile(notes, photo.originalRelative);
+      photos.push({ ...photo, source: media(photo.relative), originalSource: media(photo.originalRelative) });
+    }
+    events.push({ ...event, photos });
+  }
+  return { date, exists: true, body: record.body, events, photos: events.flatMap(e => e.photos), posterUrl: media(poster), noteUrl: `/api/diary/library/notes/${date}.html` };
+}
+
 // A private local configuration binds the UI to an existing diary directory. It
 // never treats the job staging root or a demo as a user's production notebook.
 export class DiaryWorkspace {
@@ -38,7 +79,7 @@ export class DiaryWorkspace {
   async target() {
     let config;
     try { config = JSON.parse(await fs.readFile(this.configFile, 'utf8')); }
-    catch (error) { if (error.code === 'ENOENT') return null; throw Error('日记库配置无法读取，未切换到演示库。'); }
+    catch (error) { if (error.code === 'ENOENT') return null; throw Error('日记库配置无法读取，未切换到演示库。', { cause: error }); }
     if (config.schemaVersion !== 1 || !path.isAbsolute(config.diaryRoot)) throw Error('日记库配置无效。');
     const diaryRoot = await fs.realpath(config.diaryRoot);
     const relative = { regular: config.regularBook || '日记本/普通日记本', reader: config.reader || '日记本/3D日记本', graph: config.graph || '人物关系图谱/character-graph.html' };
@@ -58,7 +99,7 @@ export class DiaryWorkspace {
   }
   async summary() {
     const target = await this.target();
-    return target ? { id: target.id, mode: 'obsidian', label: target.label || path.basename(path.dirname(path.dirname(target.diaryRoot))), diaryRoot: target.diaryRoot, title: target.displayTitle || target.book.book.title } : { id: 'local-test', mode: 'local-test', label: '独立测试库' };
+    return target ? { id: target.id, mode: 'obsidian', label: target.label || path.basename(path.dirname(path.dirname(target.diaryRoot))), diaryRoot: target.diaryRoot, title: target.displayTitle || target.book.book.title } : { id: 'local-test', mode: 'local-test', label: '本地日记库' };
   }
   async file(relative) { const target = await this.target(); if (!target) throw Error('尚未连接个人日记库。'); return insideFile(target.diaryRoot, relative); }
   async catalog() {
@@ -81,7 +122,7 @@ export class DiaryWorkspace {
   }
   async record(date) {
     if (!validDate(date)) throw Error('日期无效。');
-    const target = await this.target(); if (!target) return null;
+    const target = await this.target(); if (!target) return localDiaryRecord(this.root, date);
     let markdown = '';
     try { markdown = await fs.readFile(await insideFile(target.diaryRoot, date + '.md'), 'utf8'); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -106,7 +147,7 @@ export class DiaryWorkspace {
           const events = saved.events.map(e => ({ ...e, photos: e.photos.map(p => ({ ...p, source: fileUrl(p.relative), originalSource: fileUrl(p.originalRelative || p.relative) })) }));
           return { date, exists: true, body, events, photos: events.flatMap(e => e.photos), approval: entry?.approval, posterUrl: posterImage ? fileUrl(posterImage.relative) : '', noteUrl: `/api/diary/notes/${date}` };
         }
-      } catch (error) { if (error.code !== 'ENOENT') throw Error('当天的图片归档信息无法读取，原记录仍保留。'); }
+      } catch (error) { if (error.code !== 'ENOENT') throw Error('当天的图片归档信息无法读取，原记录仍保留。', { cause: error }); }
       try {
         const originalRoot = path.join(folder, 'original'), groups = (await fs.readdir(path.join(target.diaryRoot, originalRoot))).sort();
         const originals = [];

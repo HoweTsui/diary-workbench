@@ -7,8 +7,10 @@ import { DiaryJobs, safeFile } from './jobs.mjs';
 import { createArchive } from './archive.mjs';
 import { DiaryWorkspace, fileUrl } from './workspace.mjs';
 import { createVaultArchive } from './vault-archive.mjs';
-import { imagePreview, maxImageBytes } from './image-preview.mjs';
+import { imagePreview, processPhoto, maxImageBytes } from './image-preview.mjs';
+import { imagePython } from './image-runtime.mjs';
 import { imageExtensions } from '../src/image-formats.mjs';
+import { preflightStorage, storageFailure } from './storage-access.mjs';
 
 const app = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const localRoot = process.env.DIARY_WORKBENCH_DATA ? path.resolve(process.env.DIARY_WORKBENCH_DATA) : path.join(process.env.LOCALAPPDATA || path.join(homedir(), '.local/share'), 'diary-workbench-default');
@@ -34,15 +36,20 @@ async function readBody(req) {
 }
 export function diaryGateway({ demoRoot, readerRoot, root = localRoot, skill = skillPath, python = pythonCommand, clientFactory, workspace = root === localRoot ? diaryWorkspace : new DiaryWorkspace({ root }) } = {}) {
   const token = randomBytes(32).toString('hex');
-  const testArchive = createArchive({ root, demoRoot, readerRoot, skill, python });
-  const vaultArchive = createVaultArchive({ root, workspace, skill, python });
+  const bootId = randomBytes(16).toString('hex');
+  let testArchive = createArchive({ root, demoRoot, readerRoot, skill, python });
+  let vaultArchive = createVaultArchive({ root, workspace, skill, python });
   const jobs = new DiaryJobs({ root, skill, demoRoot, clientFactory, python, workspace, archive: async (job, folder) => (await workspace.target()) ? vaultArchive(job, folder) : testArchive(job, folder) });
-  let loaded;
   return {
     name: 'local-diary-execution',
     buildEnd() { jobs.close(); },
-    configureServer(server) {
-      loaded = jobs.load();
+    async configureServer(server) {
+      await preflightStorage(root);
+      python = await imagePython(python);
+      jobs.python = python;
+      testArchive = createArchive({ root, demoRoot, readerRoot, skill, python });
+      vaultArchive = createVaultArchive({ root, workspace, skill, python });
+      await jobs.load();
       server.watcher.add(path.join(root, 'library/reader/data/manifest.json'));
       server.httpServer?.once('close', () => jobs.close());
       server.middlewares.use(async (req, res, next) => {
@@ -51,15 +58,15 @@ export function diaryGateway({ demoRoot, readerRoot, root = localRoot, skill = s
         res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff');
         try {
           if (!localRequest(req)) return json(403, { error: '本地日记执行器仅支持本机同源工作台。' });
-          await loaded;
           const pathname = new URL(req.url, 'http://localhost').pathname;
-          if (req.method === 'GET' && pathname === '/api/diary/session') { const target = await workspace.summary(); return json(200, { token, mode: target.mode, workspace: target, skillAvailable: existsSync(skill), engine: 'codex-app-server', jobs: jobs.list() }); }
+          if (req.method === 'GET' && pathname === '/api/diary/session') { const target = await workspace.summary(); return json(200, { token, bootId, mode: target.mode, workspace: target, dataRoot: root, skillAvailable: existsSync(skill), engine: 'codex-app-server', imagePolicy: 'single-version-v1', jobs: jobs.list() }); }
           if (req.method === 'GET' && pathname === '/api/diary/jobs') return json(200, { jobs: jobs.list() });
           if (req.method === 'GET' && pathname === '/api/diary/catalog') {
             const catalog = await workspace.catalog();
             if (catalog) return json(200, catalog);
             const active = path.join(root, 'library/diary/diary-book-data.json');
-            return json(200, JSON.parse(await fs.readFile(existsSync(active) ? active : path.join(demoRoot, 'diary-book-data.json'), 'utf8')));
+            const data = JSON.parse(await fs.readFile(existsSync(active) ? active : path.join(demoRoot, 'diary-book-data.json'), 'utf8'));
+            return json(200, { ...data, workspace: await workspace.summary() });
           }
           const recordMatch = /^\/api\/diary\/(records|notes)\/(\d{4}-\d{2}-\d{2})$/.exec(pathname);
           if (req.method === 'GET' && recordMatch) {
@@ -67,6 +74,10 @@ export function diaryGateway({ demoRoot, readerRoot, root = localRoot, skill = s
             if (!record) return json(404, { error: '尚未连接个人日记库。' });
             if (recordMatch[1] === 'records') return json(200, record);
             if (!record.exists) return json(404, { error: '这一天还没有日记。' });
+            if (!(await workspace.target())) {
+              const file = await safeFile(path.join(root, 'library/notes'), record.date + '.html');
+              res.setHeader('Content-Type', mime['.html']); return res.end(await fs.readFile(file));
+            }
             const escape = value => String(value || '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
             const target = await workspace.target();
             const font = fileUrl(target.relative.reader + '/fonts/Yozai-Regular.ttf');
@@ -79,24 +90,33 @@ export function diaryGateway({ demoRoot, readerRoot, root = localRoot, skill = s
             res.setHeader('Content-Type', mime[path.extname(file).toLowerCase()]);
             return res.end(req.method === 'HEAD' ? undefined : await fs.readFile(file));
           }
-          if (!['GET', 'HEAD'].includes(req.method) && req.headers['x-diary-token'] !== token) return json(403, { error: '工作台连接已变化，请刷新后重试。' });
-          if (req.method === 'POST' && pathname === '/api/diary/image-preview') {
+          if (!['GET', 'HEAD'].includes(req.method) && req.headers['x-diary-token'] !== token) return json(403, { code: 'DIARY_SESSION_CHANGED', error: '工作台连接已变化，请刷新后重试。' });
+          if (req.method === 'POST' && ['/api/diary/image-preview', '/api/diary/image-process'].includes(pathname)) {
             const chunks = []; let size = 0;
             for await (const chunk of req) { size += chunk.length; if (size > maxImageBytes) throw Error('图片超过64MB；原文件仍保留。'); chunks.push(chunk); }
-            const preview = await imagePreview(Buffer.concat(chunks), decodeURIComponent(req.headers['x-image-name'] || 'image'), { python });
+            const bytes = Buffer.concat(chunks), name = decodeURIComponent(req.headers['x-image-name'] || 'image');
+            if (pathname.endsWith('image-process')) {
+              const result = await processPhoto(bytes, name, { python, skill });
+              res.setHeader('Content-Type', result.metadata.type);
+              res.setHeader('x-diary-image-extension', path.extname(result.metadata.file).slice(1));
+              res.setHeader('x-diary-image-sha256', result.metadata.sha256);
+              return res.end(result.bytes);
+            }
+            const preview = await imagePreview(bytes, name, { python, skill });
             res.setHeader('Content-Type', 'image/png');
             return res.end(preview);
           }
           if (req.method === 'POST' && pathname === '/api/diary/jobs') {
             const body = await readBody(req); return json(202, await jobs.create(body.day, body.inputKey, body.force === true, body.executor || 'chat'));
           }
-          const chat = /^\/api\/diary\/jobs\/([a-f0-9-]{36})\/(handoff|chat\/(take|complete|fail))$/.exec(pathname);
+          const chat = /^\/api\/diary\/jobs\/([a-f0-9-]{36})\/(handoff|chat\/(take|complete|fail|progress))$/.exec(pathname);
           if (chat) {
             if (req.method === 'GET' && chat[2] === 'handoff') return json(200, await jobs.handoff(chat[1], `http://${req.headers.host}`));
             if (req.method === 'POST' && chat[3]) {
               const body = await readBody(req);
               if (chat[3] === 'take') return json(200, await jobs.takeChat(chat[1], body.threadId));
               if (chat[3] === 'complete') return json(200, await jobs.finishChat(chat[1], body.threadId, body.resultFile));
+              if (chat[3] === 'progress') return json(200, await jobs.progressChat(chat[1], body.threadId, body.phase));
               return json(200, await jobs.failChat(chat[1], body.threadId));
             }
           }
@@ -113,14 +133,17 @@ export function diaryGateway({ demoRoot, readerRoot, root = localRoot, skill = s
             if (req.method === 'POST' && action === 'cancel') return json(200, await jobs.cancel(job.id));
             if (req.method === 'POST' && action === 'respond') { const body = await readBody(req); return json(200, await jobs.respond(job.id, body.pendingId, body)); }
             if (req.method === 'POST' && action === 'retry') { const body = await readBody(req); return json(202, await jobs.retry(job.id, body.inputKey, body.identitySources)); }
-            if (req.method === 'POST' && action === 'confirm') { const body = await readBody(req); return json(200, await jobs.confirm(job.id, body.inputKey, body.approvedCharacters, body.relationships)); }
+            if (req.method === 'POST' && action === 'confirm') { const body = await readBody(req); return json(200, await jobs.confirm(job.id, body.inputKey, body.approvedCharacters, body.relationships, body.omittedCharacters)); }
           }
           if (req.method === 'GET' && pathname.startsWith('/api/diary/library/notes/')) {
             const file = await safeFile(path.join(root, 'library/notes'), decodeURIComponent(pathname.slice('/api/diary/library/notes/'.length)));
             res.setHeader('Content-Type', mime[path.extname(file)] || 'application/octet-stream'); return res.end(await fs.readFile(file));
           }
           return json(404, { error: '接口不存在。' });
-        } catch (error) { if (!res.headersSent) json(400, { error: error.message }); else res.end(); }
+        } catch (error) {
+          const storage = storageFailure(error);
+          if (!res.headersSent) json(storage ? 503 : 400, storage || { error: error.message }); else res.end();
+        }
       });
     },
   };

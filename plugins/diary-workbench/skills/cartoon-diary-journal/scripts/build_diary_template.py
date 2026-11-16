@@ -207,8 +207,8 @@ def validate_config(config):
         scene_boxes(config['sceneCount'])
         if config['sceneCount'] != count:
             raise ValueError('sceneCount must match the number of captions/events')
-    if any(not isinstance(c, str) or not 4 <= len(c) <= 10 for c in captions):
-        raise ValueError('captions require 4-10 characters, never truncate')
+    if any(not isinstance(c, str) or not 4 <= len(c) <= 40 for c in captions):
+        raise ValueError('captions require 4-40 characters, never truncate')
     if not isinstance(config.get('title'), str) or not 1 <= len(config['title']) <= 12:
         raise ValueError('title requires 1-12 characters')
     diary_header(config)

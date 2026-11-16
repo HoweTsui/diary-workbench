@@ -23,7 +23,9 @@ def build(input_path, output):
     date = data['date']
     if datetime.date.fromisoformat(date).isoformat() != date:
         raise ValueError('date must be YYYY-MM-DD')
-    for key in ('sourceText', 'body', 'title'):
+    if not isinstance(data.get('sourceText'), str):
+        raise ValueError('sourceText must preserve the complete source body')
+    for key in ('body', 'title'):
         if not isinstance(data.get(key), str) or not data[key].strip():
             raise ValueError(f'{key} is required')
     base = input_path.resolve().parent
@@ -36,6 +38,7 @@ def build(input_path, output):
     if manifest['date'] != date:
         raise ValueError('photo archive date does not match diary date')
     photos = manifest['photos']
+    single_version = manifest.get('storagePolicy') == 'single-version-v1'
     for index, record in enumerate(photos, 1):
         if record.get('order', index) != index:
             raise ValueError('photo order must match input order')
@@ -63,19 +66,22 @@ def build(input_path, output):
     compressed.save(attachments / poster_name, 'PNG', optimize=True)
     validate_copy(poster, attachments / poster_name)
     originals = attachments / 'original'
-    originals.mkdir()
+    if not single_version:
+        originals.mkdir()
     names = []
     for index, record in enumerate(photos, 1):
-        name = f'{date}-照片-{index:03d}.jpg'
+        extension = Path(record['compressedPath']).suffix.lower() if single_version else '.jpg'
+        name = f'{date}-照片-{index:03d}{extension}'
         shutil.copy2(manifest_path.parent / record['compressedPath'], attachments / name)
         # Preserve original basename even when different source folders share names.
-        original_dir = originals / f'{index:03d}'
-        original_dir.mkdir()
-        original = manifest_path.parent / record['originalPath']
-        shutil.copy2(original, original_dir / original.name)
+        if not single_version:
+            original_dir = originals / f'{index:03d}'
+            original_dir.mkdir()
+            original = manifest_path.parent / record['originalPath']
+            shutil.copy2(original, original_dir / original.name)
         names.append(name)
     gallery_name = f'{date}-照片宫格.jpg'
-    if names:
+    if names and not single_version:
         cell, gap = 600, 16
         gallery = Image.new('RGB', (3 * cell + 4 * gap, math.ceil(len(names) / 3) * (cell + gap) + gap), 'white')
         for index, name in enumerate(names):
@@ -89,7 +95,12 @@ def build(input_path, output):
     def url(name):
         return quote(f'{rel}/{name}')
     block = f'{start}\n## 日记内容\n\n{data["body"]}\n\n## 日记海报\n\n![{date} 完整日记海报]({url(poster_name)})\n'
-    if names:
+    if names and single_version:
+        block += '\n## 照片\n\n| | | |\n|---|---|---|\n'
+        for row in range(0, len(names), 3):
+            cells = [f'![照片 {i+1}]({url(names[i])})' if i < len(names) else '' for i in range(row, row+3)]
+            block += '| ' + ' | '.join(cells) + ' |\n'
+    elif names:
         block += f'\n## 原照片\n\n![按提供顺序排列的三列照片宫格]({url(gallery_name)})\n'
     block += f'\n{end}'
     if start in previous:
@@ -119,7 +130,7 @@ body{{font-family:Yozai,sans-serif;margin:24px auto;padding:0 20px;max-width:900
 @media(max-width:600px){{.gallery img{{height:120px}}}}</style><h1>{date}</h1>
 <h2>日记内容</h2><div class="body">{html.escape(data['body'])}</div>
 <h2>日记海报</h2><img class="poster" src="{url(poster_name)}" alt="完整日记海报">
-<h2>原照片</h2><div class="gallery">{gallery_html}</div></html>''', encoding='utf-8')
+<h2>照片</h2><div class="gallery">{gallery_html}</div></html>''', encoding='utf-8')
     return document
 
 

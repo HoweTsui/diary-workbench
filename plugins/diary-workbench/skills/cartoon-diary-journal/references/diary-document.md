@@ -29,3 +29,8 @@
 `scripts/build_diary_document.py input.json --output-dir <日记目录>` 接受 JSON：date、sourceText、轻润色后的 body、title、events（caption）、poster（已合成完整 PNG 路径）、photoArchive（归档清单路径）。路径相对 JSON。清单 schemaVersion 1 保持兼容，新增 order 和 validation；旧清单以数组顺序为准，导出时重新检查压缩结果。
 
 输出日期命名的 Markdown、HTML 预览、持久附件、高清海报、压缩海报、原件、单张照片与宫格。HTML 使用三列原图布局，Markdown 使用通用宫格图片。source.json 保留逐字原文，review.json 留作人工语义及视觉核对，脚本不能将其自动标记通过。HTML 是同批附件预览，不替代用户最终笔记工具的预览验收。
+
+
+## 工作台单版本照片
+
+工作台单版本照片在正文三列表格中直接嵌入同一份图片，不另存 original 或照片宫格副本；保留照片次序，source/展示使用同一文件。旧清单继续按原有原件与 JPEG 规则处理。

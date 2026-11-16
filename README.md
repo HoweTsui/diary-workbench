@@ -2,16 +2,28 @@
 
 在 Codex 桌面端的右侧浏览器里填写事件与照片，将生成任务交给当前聊天，预览海报并确认归档。包含 3D 日记本、人物关系图谱及原创黑白日记 Skill。
 
-**v0.1.9 · 公开试用版。默认没有日记、角色、照片，也没有连接任何个人笔记库。**
+**本地候选版 v0.1.40；本次更新尚未推送 GitHub。默认没有日记、角色、照片，也没有连接任何个人笔记库。**
+
+0.1.40 优化图片出现速度：粘贴、上传或拖入后立即出现占位，各张图片独立完成；常见图片先预览，再后台压缩检查。处理失败保留输入，处理期间避免提交不完整照片。
+
+本次同步近期已验证的工作台功能：
+
+- 多天日记一次接手，每天独立生成和回传；完成一天后仍可继续其他日期。
+- 日期切换同步预览、步骤条和页脚；每一天分别确认归档。
+- 紧凑日期与隐私入口、日期快捷选择、图片查看与排序、归档结果页和角色头像。
+- 草稿保存与恢复、连接自动重连、存储权限检查，以及日记本和人物图谱的交互与性能改进。
+- 新上传照片统一跨平台处理，高质量压缩后只归档一个版本，展示和生图共用；回读检查黑图、方向和透明度，失败保留输入。
+
+照片压缩不属于严格无损；旧日记不会自动批量转换。图片处理组件在用户缓存目录自动准备，不要求手动给工作台安装 Pillow。首次准备需联网；共用跨平台代码，Windows 尚未真机验收。完整验收范围见 [0.1.38 检查记录](docs/ACCEPTANCE-0.1.38.md)。
 
 ![默认空白工作台](docs/default-workbench.png)
 
 ## 安装到 Codex
 
-需要 Node.js 22+、npm、Python 3（含 Pillow）、已登录的本地 Codex，以及支持图片生成的当前聊天环境。
+需要 Node.js 22+、npm、Python 3.10+、已登录的本地 Codex，以及支持图片生成的当前聊天环境。
 
 ```sh
-codex plugin marketplace add HoweTsui/diary-workbench --ref v0.1.9
+codex plugin marketplace add HoweTsui/diary-workbench --ref v0.1.10
 ```
 
 然后在桌面应用的插件目录中选择「日记工作台」安装；必要时重启应用，在新对话中说：**打开日记工作台**。
@@ -38,7 +50,7 @@ node scripts/verify-default.mjs
 node plugins/diary-workbench/scripts/start.mjs
 ```
 
-打开启动日志中的本地地址。需要单独安装 Pillow 时，可创建 Python 虚拟环境、安装 `Pillow`，并将 `DIARY_PYTHON` 指向该环境的 Python。HEIC/HEIF 预览在 macOS 使用系统解码；其他系统还需要相应编解码支持（如 pillow-heif）。
+打开启动日志中的本地地址。图片运行时自动准备 Pillow 和 HEIC 插件，保存在用户缓存目录，不依赖 macOS 专有图片工具。已有兼容环境可通过 `DIARY_PYTHON` 指定；准备失败保留输入并显示重试入口。
 
 可选环境变量：`DIARY_PYTHON`、`DIARY_CODEX_PATH`、`DIARY_WORKBENCH_PORT`、`DIARY_WORKBENCH_DATA`。
 

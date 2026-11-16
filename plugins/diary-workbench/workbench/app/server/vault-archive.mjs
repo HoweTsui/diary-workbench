@@ -71,7 +71,7 @@ export function createVaultArchive({ root, workspace, skill, python }) {
     // are copied into the user's diary folder.
     for (const file of await filesBelow(attachmentSource)) {
       const relative = path.relative(attachmentSource, file).split(path.sep).join('/');
-      if (/\.(png|jpe?g|webp|gif|heic|heif)$/i.test(relative)) await add(attachmentRelative + '/' + relative, await fs.readFile(file), true);
+      if (/\.(png|jpe?g|webp|gif|heic|heif|avif|tiff?|bmp)$/i.test(relative)) await add(attachmentRelative + '/' + relative, await fs.readFile(file), true);
     }
     let note = await fs.readFile(path.join(documents, job.date + '.md'), 'utf8');
     const generatedPrefix = `attachments/${generatedFolder}`;
@@ -85,7 +85,10 @@ export function createVaultArchive({ root, workspace, skill, python }) {
         const index = ++photoIndex, photoRecord = photoManifest.photos[index - 1];
         const originalFile = await safeFile(path.dirname(photoManifestFile), photoRecord.originalPath);
         if (sha256(await fs.readFile(originalFile)) !== sha256(Buffer.from(photo.original.split(',')[1], 'base64'))) throw Error('原照片或顺序发生变化。');
-        photos.push({ id: `saved-${job.id}-${index}`, name: photo.name, relative: `${attachmentRelative}/${job.date}-照片-${String(index).padStart(3, '0')}.jpg`, originalRelative: `${attachmentRelative}/original/${String(index).padStart(3, '0')}/${path.basename(originalFile)}` });
+        const single = photoManifest.storagePolicy === 'single-version-v1';
+        const relative = `${attachmentRelative}/${job.date}-照片-${String(index).padStart(3, '0')}${single ? path.extname(photoRecord.compressedPath) : '.jpg'}`;
+        photos.push({ id: `saved-${job.id}-${index}`, name: photo.name, relative,
+          originalRelative: single ? relative : `${attachmentRelative}/original/${String(index).padStart(3, '0')}/${path.basename(originalFile)}` });
       }
       savedEvents.push({ id: event.id, text: event.text, photos });
     }
@@ -100,7 +103,7 @@ export function createVaultArchive({ root, workspace, skill, python }) {
     let period = book.periods.find(p => p.id === periodId);
     if (!period) { period = { id: periodId, title: `${job.date.slice(0, 4)}年${Number(job.date.slice(5, 7))}月`, startDate: job.date, endDate: job.date, summary: '', coverSrc: media }; book.periods.push(period); }
     else { if (period.startDate) period.startDate = period.startDate < job.date ? period.startDate : job.date; if (period.endDate) period.endDate = period.endDate > job.date ? period.endDate : job.date; }
-    const characters = job.characters || [];
+    const characters = (job.characters || []).filter(c => !job.approval.omittedCharacters?.includes(c.id));
     const entry = { ...old, id: old?.id || job.date, date: job.date, periodId, title: brief.title, posterSrc: media, body: originalText, summary: brief.summary || '', characterIds: characters.map(c => c.id), eventCount: brief.events.length, illustrationCount: brief.events.length, isBlank: false, approval: 'approved' };
     book.entries = [...book.entries.filter(e => e.date !== job.date), entry].sort((a, b) => a.date.localeCompare(b.date));
     let graphChanged = false;

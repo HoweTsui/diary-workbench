@@ -8,14 +8,16 @@ export default defineConfig({
     outDir: "dist/client",
   },
   optimizeDeps: {
-    include: ["react", "react-dom/client"],
+    include: ["react", "react-dom/client", "@phosphor-icons/react"],
   },
   server: {
     host: "127.0.0.1",
     port: Number(process.env.DIARY_WORKBENCH_PORT || 8185),
     strictPort: true,
     allowedHosts: ["terminal.local"],
-    watch: { usePolling: true, interval: 300 },
+    // Native events keep an idle local workbench from scanning every 300ms.
+    // Explicit opt-in remains available for filesystems without native events.
+    watch: { usePolling: process.env.DIARY_WORKBENCH_USE_POLLING === '1', interval: 1000 },
     warmup: {
       clientFiles: ["./src/main.jsx"],
     },

@@ -29,6 +29,7 @@ def verify(manifest_path):
     data = json.loads(manifest_path.read_text(encoding='utf-8'))
     errors, pending, checked = [], [], []
     base = manifest_path.parent
+    preview_only = data.get('deliveryMode') == 'preview'
 
     def file(value):
         if not isinstance(value, str) or not value:
@@ -65,6 +66,8 @@ def verify(manifest_path):
         if [s['id'] for s in records] != list(STEPS):
             raise ValueError('record all seven existing steps once in order')
         for step in records:
+            if preview_only and step['id'] in ('graph-book', 'note') and step.get('status') == 'not-needed' and step.get('reason'):
+                continue
             if step.get('status') == 'not-needed' and step['id'] == 'photos' and count == 0 and step.get('reason'):
                 continue
             if step.get('status') != 'done' or not step.get('evidence'):
@@ -131,14 +134,21 @@ def verify(manifest_path):
                 validate_copy(original, compressed)
                 if digest(file(photo)) != digest(compressed):
                     raise ValueError('note photos missing, changed or out of input order')
-            gallery = file(target['gallery'])
-            if gallery not in images or images.index(gallery) <= images.index(note_poster):
-                raise ValueError('embed the three-column gallery after the poster')
-            with Image.open(gallery) as image:
-                image.verify()
+            if archive.get('storagePolicy') == 'single-version-v1':
+                displayed = [file(p) for p in photos]
+                if any(p not in images or images.index(p) <= images.index(note_poster) for p in displayed):
+                    raise ValueError('embed every stored photo after the poster')
+                if [p for p in images if p in displayed] != displayed:
+                    raise ValueError('stored photos changed order')
+            else:
+                gallery = file(target['gallery'])
+                if gallery not in images or images.index(gallery) <= images.index(note_poster):
+                    raise ValueError('embed the three-column gallery after the poster')
+                with Image.open(gallery) as image:
+                    image.verify()
 
     def previews():
-        for name in ('note', 'reader', 'poster'):
+        for name in (('poster',) if preview_only else ('note', 'reader', 'poster')):
             item = data.get('previews', {}).get(name)
             if not item:
                 pending.append(f'{name}: actual preview evidence missing')
@@ -149,9 +159,13 @@ def verify(manifest_path):
         else:
             evidence(data['contentReview'])
 
-    for name, fn in (('step-records', steps), ('poster', poster), ('reader', reader), ('note', note), ('preview-records', previews)):
+    checks = [('step-records', steps), ('poster', poster)]
+    if not preview_only:
+        checks += [('reader', reader), ('note', note)]
+    checks.append(('preview-records', previews))
+    for name, fn in checks:
         check(name, fn)
-    return {'status': 'blocked' if errors else ('pending' if pending else 'evidence-complete'),
+    return {'status': 'blocked' if errors else ('pending' if pending else ('preview-evidence-complete' if preview_only else 'evidence-complete')),
             'checked': checked, 'errors': errors, 'pending': pending,
             'scope': 'Recorded evidence and artifact consistency only; not independent proof of model behavior, semantic fidelity, approval or remote writes.'}
 
@@ -165,7 +179,7 @@ def main():
     except (OSError, ValueError, KeyError, TypeError) as exc:
         result = {'status': 'blocked', 'errors': [str(exc)]}
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result['status'] == 'evidence-complete' else 2
+    return 0 if result['status'] in ('evidence-complete', 'preview-evidence-complete') else 2
 
 
 if __name__ == '__main__':

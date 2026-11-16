@@ -8,12 +8,10 @@ export function transferPhoto(events, sourceEventId, photoId, targetEventId) {
 }
 export function clipboardImages(data) {
   const files = Array.from(data?.files || []).filter(isImageFile);
-  const signature = file => `${file.name || ''}:${file.size || 0}:${file.lastModified || 0}:${file.type || ''}`;
-  const seen = new Set(files.map(signature));
-  for (const file of Array.from(data?.items || []).filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(isImageFile)) {
-    if (!files.includes(file) && !seen.has(signature(file))) { files.push(file); seen.add(signature(file)); }
-  }
-  return files;
+  // Clipboard files and items describe the same file list in browsers; reading
+  // both can duplicate one image when their metadata differs.
+  if (files.length) return files;
+  return Array.from(data?.items || []).filter(item => item.kind === 'file').map(item => item.getAsFile()).filter(isImageFile);
 }
 export function reorderPhotos(photos, sourceId, targetId) {
   const from = photos.findIndex(photo => photo.id === sourceId), to = photos.findIndex(photo => photo.id === targetId);

@@ -10,8 +10,8 @@ function Preview() {
   useEffect(() => { fetch('/api/diary/catalog').then(r => r.json()).then(catalog => {
     const narrator = catalog.characters.find(c => c.role === '日记主角');
     const people = catalog.characters.filter(c => c.id !== narrator?.id).slice(-3);
-    setJob({ id: 'non-writing-component-preview', inputKey: 'preview', status: 'ready', protagonistId: narrator?.id,
-      characters: people.map(c => ({ id: c.id, name: c.name, requiresApproval: true, requiresRelationship: true, avatarUrl: c.avatarSrc ? `/library/diary/${c.avatarSrc}` : null })) });
+    setJob({ id: 'non-writing-component-preview', date: '2000-01-01', inputKey: 'preview', status: 'ready', protagonistId: narrator?.id,
+      characters: people.map(c => ({ id: c.id, name: c.name, requiresApproval: true, requiresRelationship: true, canExclude: true, avatarUrl: c.avatarSrc ? `/library/diary/${c.avatarSrc}` : null })) });
   }).catch(() => setMessage('无法读取角色目录。')); }, []);
   const execution = { action: async (_job, _action, payload) => {
     setMessage(`交互检查通过：${payload.relationships.map(r => `${job.characters.find(c => c.id === r.id).name}：${r.status === 'unknown' ? '暂不确定' : r.label}`).join('；')}。仅界面预览，未保存。`);

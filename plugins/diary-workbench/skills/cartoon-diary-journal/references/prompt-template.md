@@ -6,7 +6,7 @@
 
 ## 强制固定参考与照片归档
 
-人物请求还必须实际附上 `limb-hand-foot-proportions-v2.png`，并和 `appearance-unified-v5.png` 一起核对极细臂腿与原有手掌、鞋型的相对比例；不可将图中部件当成新的身份或画风母版。
+人物请求还必须实际附上 `limb-hand-foot-proportions-v2.png`，并和 `appearance-unified-v5.png` 一起核对适度细且同宽的臂腿与原有手掌、鞋型的相对比例；不可将图中部件当成新的身份或画风母版。
 
 style-contract.md 的圆头不渐细、同宽细肢、逐角色主黑块和简约道具段必须原样进入每次实际请求。characters 中可选 `blackFill: {"area":"top", "basis":"复用本人确认卡上衣的一处黑块"}`；area 为 reference/hair-tuft/top/lower-clothing/accessory，basis为可观察来源或既有衣物的转译依据。未填写时自动采用 reference，不要求用户补字段，仍必须按合同画主黑块；只适用于人物，动物不凭该字段新增花纹。相同角色重复出镜复用同一计划，不为每场换位置；单场过滤时不会把另一角色计划带入。角色黑墨比例目标≤20%、硬上限30%由既有画风统一给定，不可在该字段自订豁免。
 
@@ -36,7 +36,7 @@ Agent 负责理解事实、选景、编写短文本与表情；脚本仅验证�
 - references: [{path: 相对 brief 所在目录的本地图片, role, origin?: task-asset | user-photo, id?: 引用ID, characterIds?: 身份卡适用角色ID列表}]
 
 confirmed 还需 approvedVersion=version、approvedBy=user；正式模式另需 identity.styleVersion=style-lock-v2。旧卡先校准再由用户确认；预览不能自动改状态。
-参考 role：identity-source、identity-draft、identity-approved、style、layout、scene。onboarding 必须 identity-source 且 --preview；expression/diary 预览需要 identity-draft 或 identity-approved，正式必须 identity-approved。每个实际出镜角色都必须有适用身份卡；每个人类请求还须通过脚本检查强制组件图齐全。用户提供的 identity references 是对应角色的身份来源；内置 style/layout 和角色组件图由脚本强制注入，不用 brief 字段冗余声明。所有声明图片都校验存在，实际生图只附 request 中筛选后的图片，且清单图片全部附上。仅支持PNG/JPEG/GIF/WebP，禁止远程、绝对、父目录或逃逸符号链接路径。旧身份卡保留发型、服装和配饰；鼻形、鼻根断口、眼睛结构和比例按当前母版与 canonical geometry 修正，onboarding 和 preview 也不保留错误旧几何。未逐角色对照身份、年龄体型和对应表情，不得标记通过。
+参考 role：identity-source、identity-draft、identity-approved、style、layout、scene。onboarding 必须 identity-source 且 --preview；expression/diary 预览需要 identity-draft 或 identity-approved，正式必须 identity-approved。每个实际出镜角色都必须有适用身份卡；每个人类请求还须通过脚本检查强制组件图齐全。用户提供的 identity references 是对应角色的身份来源；内置 style/layout 和角色组件图由脚本强制注入，不用 brief 字段冗余声明。所有声明图片都校验存在，实际生图只附 request 中筛选后的图片，且清单图片全部附上。仅支持PNG/JPEG/GIF/WebP，禁止远程、绝对、父目录或逃逸符号链接路径。旧身份卡保留发型与稳定配饰；服装优先采用本场景明确事实，未指定才沿用卡中衣着；鼻形、鼻根断口、眼睛结构和比例按当前母版与 canonical geometry 修正，onboarding 和 preview 也不保留错误旧几何。未逐角色对照身份、年龄体型和对应表情，不得标记通过。
 
 ### 参考图与事件映射
 
@@ -70,7 +70,7 @@ expression 和 diary 还必填 sourceText、title（1–12字符）、events。e
 ```json
 {"scene":"明确动作与可见事实","caption":"四到十字备注","characters":["角色ID"],"referenceIds":[],"emotion":"surprise","intensity":"medium","eye_state":"wide_round","eyebrows":"none","bubble":"可选","must_keep":["关键事实"],"flexible":["可简化背景"]}
 ```
-scene≤180字符，emotion≤40；caption为4–10，bubble≤6，顶层可选summary≤20。字符按Python len计算，含标点。intensity为mild/medium/strong；eye_state见visual-atoms.md；eyebrows为none/raised/furrowed。脚本不推断或截断。must_keep/flexible为可选短字符串列表；关键事实应由Agent明确列出，scene本身始终必须保留。
+scene≤180字符，emotion≤40；caption为4–40，右侧行备注建议18–32，bubble≤6，顶层可选summary≤20。字符按Python len计算，含标点；具体事件、物品及感受/原因应保留，不能只压成口号。局部修改使用 --edit-source 导出编辑请求，母版首张、当前场景第二张独立，涉及的四肢/物种与角色身份参考真实附上；不更改头脸时无需重复全套年龄和表情组件。intensity为mild/medium/strong；eye_state见visual-atoms.md；eyebrows为none/raised/furrowed。脚本不推断或截断。must_keep/flexible为可选短字符串列表；关键事实应由Agent明确列出，scene本身始终必须保留。
 每场可选 expressions 对象：键为该场角色ID，值为完整的 emotion/intensity/eye_state/eyebrows 四字段。角色覆盖优先于场景默认表情；例如 humans 使用 closed_arc，猫使用 {"emotion":"calm","intensity":"mild","eye_state":"neutral_dot","eyebrows":"none"}，不要把人的情绪复制给猫。
 geometry 可省略以采用 canonical；如提供覆盖，必须通过 geometry.json 的容差与正白缝检查。禁止反复相对缩放。
 
@@ -83,3 +83,9 @@ python3 scripts/build_diary_prompt.py task-output/brief.json --preview --scene 1
 python3 scripts/preflight_check.py --brief task-output/brief.json --preview
 ```
 日记逐场更换 `--scene N` 和输出文件名；onboarding／expression 请求省略 `--scene`。正式模式去掉 --preview。--graph 可选：复用旧图谱读取接口，字符需显式species，旧图谱status=actual不代表身份已审批。
+
+## 场景服装覆盖
+
+`event.wardrobe` 可按出镜角色 ID 记录 `{description, basis, referenceIds?}`。description≤240字符，basis≤160字符且有原文/照片依据；referenceIds 只能是本事件已映射的场景照片 ID，无照片可省略。它只改变本场景服装，不修改身份卡或批准记录，不能靠换装推测年龄。没有该字段的旧 brief 仍以 scene 中明确服装事实优先，未指定才沿用身份卡。
+
+局部服装修正必须填写 wardrobe 的对应来源 referenceIds，生成器会实际保留这些照片附件；当前错误图与身份卡不能覆盖来源事实。裸露上身时检查肩膀至手臂为连续皮肤轮廓，没有袖口横线、T恤外扩肩角、领口或下摆。头身分界用下颌，不通过补衣服或领口实现。
