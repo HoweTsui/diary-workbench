@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "diary-workbench",
-  "version": "0.1.40",
+  "version": "0.1.41",
   "repository": "https://github.com/HoweTsui/diary-workbench",
   "homepage": "https://github.com/HoweTsui/diary-workbench#readme",
   "description": "本地日记工作台：事件与照片填写、海报预览、日期归档、3D 日记本及人物关系图谱。",

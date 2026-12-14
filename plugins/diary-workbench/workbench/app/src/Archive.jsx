@@ -6,7 +6,7 @@ import { UserIcon } from '@phosphor-icons/react/dist/csr/User';
 import { ChatHandoff } from './ChatHandoff.jsx';
 import { pendingGenerationJobs } from './generation-handoff.mjs';
 
-export function Archive({ draft, execution, onReview }) {
+export function Archive({ draft, execution, onReview, record, recordLoading }) {
   const job = execution.jobs.find(item => item.date === draft.activeDate && item.status === 'archived');
   if (job?.status !== 'archived' || !job.archive) return <section className="review-empty"><h2>这一天尚未归档</h2><button onClick={onReview}>返回预览</button></section>;
   const roles = job.characters.filter(role => role.requiresApproval && !job.approval?.omittedCharacters?.includes(role.id));
@@ -14,7 +14,7 @@ export function Archive({ draft, execution, onReview }) {
   return <section className="archive-result">
     <header className="archive-heading"><h2>归档完成</h2><p>{dateLabel(job.date)}的日记</p></header>
     <div className="archive-result-grid">
-      <PosterPreview src={job.posterUrl} alt={`${dateLabel(job.date)}已归档海报`} label="查看完整海报" />
+      {recordLoading ? <p className="muted" role="status">正在读取已归档海报…</p> : <PosterPreview src={record?.date === job.date && record.posterUrl ? record.posterUrl : job.posterUrl} alt={`${dateLabel(job.date)}已归档海报`} label="查看完整海报" />}
       <div className="archive-summary">
         <div className="archive-save-status"><CheckIcon size={20} weight="regular" aria-hidden="true" /><div><h3>{job.archive.mode === 'obsidian' ? '已保存到 Obsidian' : '已保存到本地日记库'}</h3><p>日记与海报已保存，日记本已更新</p></div></div>
         {remaining.length ? <ChatHandoff key={remaining.map(item => item.id).join(',')} jobs={remaining} execution={execution} remaining /> : null}

@@ -23,13 +23,14 @@ test('retains active surfaces, both covers and reverse-drag neighbors for long b
   assert.equal(calls, 7);
 });
 
-test('recognizes actual shipped reader bundle and leaves unrelated scripts unchanged', () => {
+test('native reader manages its own texture window without legacy injection', () => {
   const scripts = readdirSync(`${readerRoot}/assets`).filter(name => name.endsWith('.js')).map(name => readFileSync(`${readerRoot}/assets/${name}`, 'utf8'));
   const changed = scripts.filter(source => adaptReaderScript(source) !== source);
-  assert.equal(changed.length, 2);
-  for (const source of changed) {
-    const adapted = adaptReaderScript(source);
-    assert.equal(adaptReaderScript(adapted), adapted);
-  }
+  assert.equal(changed.length, 0);
+  assert.ok(scripts.some(source=>source.includes('workbenchResident')));
+  const legacy='const book=new Legacy({flipDuration:600});';
+  const adapted=adaptReaderScript(legacy);
+  assert.notEqual(adapted,legacy);
+  assert.equal(adaptReaderScript(adapted),adapted);
   assert.equal(adaptReaderScript('console.log("unchanged")'), 'console.log("unchanged")');
 });

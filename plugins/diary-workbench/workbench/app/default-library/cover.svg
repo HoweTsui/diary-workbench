@@ -1,4 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200">
-  <rect width="900" height="1200" fill="white"/>
-  <path d="M60 140H840M60 240H840M60 340H840M60 440H840M60 540H840M60 640H840M60 740H840M60 840H840M60 940H840M60 1040H840" fill="none" stroke="#d5eef4" stroke-width="1"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480" width="480" height="480" fill="none" stroke="#222225" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+  <title>正在画星星的铅笔</title>
+  <path d="M197 373c-36 20-92 7-91 29 2 26 134-19 196-1 22 6 1 22-36 25" stroke-width="6"/>
+  <g transform="rotate(28 246 224)">
+    <rect x="191" y="34" width="110" height="287" rx="25" fill="white"/>
+    <path d="M191 84h110v37H191Z" fill="#272728"/>
+    <path d="M191 265v46l55 82 55-82v-46" fill="white"/>
+    <path d="m191 311 27-17 28 17 28-17 27 17m-55 0v-47m-27-143v37m54-37v37"/>
+    <path d="m229 367 17 26 17-26Z" fill="#222"/>
+    <path d="M222 199v9m48-9v9m-36 17q12 13 24 0"/>
+    <path d="M191 215q-54 23-70-24m180 24q45 19 59-19"/>
+  </g>
+  <path d="M98 57q3 47 44 50-39 5-44 51-6-47-44-51 38-4 44-50Zm300 185q3 38 35 42-33 6-35 41-5-35-36-41 31-4 36-42Z" fill="white" stroke-width="6"/>
+  <path d="M82 317l-34-9m41-34-20-18m38 91-20 14M395 96l23-10m-17 46 31 3"/>
 </svg>

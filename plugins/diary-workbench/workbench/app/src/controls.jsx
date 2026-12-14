@@ -29,7 +29,8 @@ export function IconButton({ label, children, ...props }) {
 export function Stepper({ step }) {
   return <ol className="stepper" aria-label="日记流程">{['填写', '预览', '归档'].map((name, index) => <li key={name} className={step === index ? 'current' : ''} aria-current={step === index ? 'step' : undefined}><span>{index + 1}</span><b>{name}</b></li>)}</ol>;
 }
-export function DateStrip({ dates, activeDate, days, recordedDates, writingDates, onSelect, onEdit, onShift, children }) {
+export function DateStrip({ dates, activeDate, days, recordedDates, writingDates, jobs, onSelect, onEdit, onShift, children }) {
+  const today = localToday();
   const tabs = useRef(null), keyboardSelection = useRef(false);
   useEffect(() => {
     if (!keyboardSelection.current) return;
@@ -49,8 +50,12 @@ export function DateStrip({ dates, activeDate, days, recordedDates, writingDates
     <IconButton label="下一周" onClick={() => onShift(1)}><CaretRightIcon /></IconButton>
   </div>{children}</div><div ref={tabs} className="date-tabs" role="tablist" aria-label="切换当天记录" onKeyDown={handleKey}>{dates.map(date => {
     const written = hasRecord(days[date]) || recordedDates.has(date);
-    const writing = writingDates?.has(date), status = writing ? '正在填写' : written ? '' : '未写';
-    return <button key={date} role="tab" tabIndex={activeDate === date ? 0 : -1} aria-keyshortcuts="ArrowLeft ArrowRight" title="左右方向键切换日期，可跨周" aria-label={`${dateLabel(date)} ${weekday(date)}${status ? ` ${status}` : ''}`} aria-selected={activeDate === date} className={date === activeDate ? 'selected' : ''} onClick={() => onSelect(date)}><strong>{Number(date.slice(-2))}</strong><span>{weekday(date)}</span>{status ? <small className={`unwritten-label${writing ? ' writing-label' : ''}`}>{status}</small> : null}</button>;
+    const job = jobs?.get(date);
+    const ready = job?.status === 'ready' && job.posterUrl;
+    const state = ready ? '待确认' : ({ awaiting_chat: '待接手', running: '生成中', validating: '核对中', archiving: '归档中', queued: '排队中', waiting: '待回应', needs_input: '待补充', failed: '未完成', interrupted: '已中断' })[job?.status];
+    const writing = writingDates?.has(date) || state;
+    const status = state || (writing ? '填写中' : written ? '' : '未写');
+    return <button key={date} role="tab" aria-current={date === today ? "date" : undefined} data-ready={ready ? "true" : undefined} tabIndex={activeDate === date ? 0 : -1} aria-keyshortcuts="ArrowLeft ArrowRight" title="左右方向键切换日期，可跨周" aria-label={`${dateLabel(date)} ${weekday(date)}${status ? ` ${status}` : ''}`} aria-selected={activeDate === date} className={date === activeDate ? 'selected' : ''} onClick={() => onSelect(date)}><strong>{Number(date.slice(-2))}</strong><span>{weekday(date)}</span>{status ? <small className={`unwritten-label${writing ? ' writing-label' : ''}`}>{status}</small> : null}</button>;
   })}</div></section>;
 }
 export function DateDialog({ activeDate, onClose, onApply }) {
@@ -203,7 +208,7 @@ export function EventRow({ event, index, total, onChange, onMove, onDelete, onEr
     } else if (input.dataTransfer.files.length) { input.preventDefault(); addPhotos(input.dataTransfer.files); }
   }
   return <article className="event-row"><div className="event-rail"><span>{String(index + 1).padStart(2, '0')}</span><i /></div><div className="event-content">
-    <div className="event-actions"><IconButton label={`置顶事件 ${index + 1}`} disabled={index === 0} onClick={() => onMove(-index)}><ArrowLineUpIcon /></IconButton><IconButton label={`上移事件 ${index + 1}`} disabled={index === 0} onClick={() => onMove(-1)}><ArrowUpIcon /></IconButton><IconButton label={`下移事件 ${index + 1}`} disabled={index === total - 1} onClick={() => onMove(1)}><ArrowDownIcon /></IconButton><IconButton label={`置底事件 ${index + 1}`} disabled={index === total - 1} onClick={() => onMove(total - index - 1)}><ArrowLineDownIcon /></IconButton><IconButton label={`删除事件 ${index + 1}`} onClick={onDelete}><TrashIcon /></IconButton></div>
+    <div className="event-actions" hidden={total === 1 && !event.text && !event.photos.length}>{total > 1 && <><IconButton label={`置顶事件 ${index + 1}`} disabled={index === 0} onClick={() => onMove(-index)}><ArrowLineUpIcon /></IconButton><IconButton label={`上移事件 ${index + 1}`} disabled={index === 0} onClick={() => onMove(-1)}><ArrowUpIcon /></IconButton><IconButton label={`下移事件 ${index + 1}`} disabled={index === total - 1} onClick={() => onMove(1)}><ArrowDownIcon /></IconButton><IconButton label={`置底事件 ${index + 1}`} disabled={index === total - 1} onClick={() => onMove(total - index - 1)}><ArrowLineDownIcon /></IconButton></>}<IconButton label={`删除事件 ${index + 1}`} onClick={onDelete}><TrashIcon /></IconButton></div>
     {event.unassigned ? <p className="muted">待关联图片 · 拖入对应事件</p> : null}
     <label className="sr-only" htmlFor={`event-${event.id}`}>事件 {index + 1} 的内容</label><textarea ref={text} id={`event-${event.id}`} placeholder="写下这件事，图片可选…" value={event.text} onPaste={input => { const images = clipboardImages(input.clipboardData); if (images.length) { input.preventDefault(); addPhotos(images); } }} onChange={input => onChange(current => ({ ...current, text: input.target.value }))} />
     <div className="photo-list" onDragOver={input => { if (input.dataTransfer.types.includes('Files') || input.dataTransfer.types.includes(photoDragType)) input.preventDefault(); }} onDrop={dropPhotos}><button className="upload-button" title="支持选择多张图片；选中本事件输入框后可用 ⌘V / Ctrl+V 粘贴图片" aria-label={`事件 ${index + 1} 添加图片`} onClick={() => upload.current.click()}><PlusIcon size={24} /><span>添加图片</span></button>{event.photos.map((photo, position) => <Photo key={photo.id} photo={photo} eventId={event.id} onTransfer={onTransferPhoto} onRestore={file => addPhotos([file], photo.id)} previous={event.photos[position - 1]?.id} next={event.photos[position + 1]?.id} onReorder={(source, target) => onChange(current => ({ ...current, photos: reorderPhotos(current.photos, source, target) }))} onRemove={() => onChange(current => ({ ...current, photos: current.photos.filter(item => item.id !== photo.id) }))} />)}<input ref={upload} type="file" accept={imageAccept} multiple hidden aria-label={`事件 ${index + 1} 上传图片`} onChange={input => addPhotos(input.target.files)} /></div>

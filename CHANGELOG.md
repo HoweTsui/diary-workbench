@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.41
+
+- Add a title spread, a cast drawn from the active library and a clickable year/month index. Keep saved diary links and original entry counts.
+- Turn pages during scrubbing, skip blank dates when enabled, and keep only nearby textures. Support reduced motion and a flat reader without WebGL.
+- Use monochrome cloth covers, taped artwork and matte rings. Group the navigation controls and add direct access to the contents.
+- Show task states in the workbench week, reopen current previews and prefer the saved poster on the archive screen.
+
 ## 0.1.40 — local candidate, not pushed
 
 - Show event photo slots immediately on paste, upload and drop, then update each photo independently. Preview browser-readable formats before compression finishes.

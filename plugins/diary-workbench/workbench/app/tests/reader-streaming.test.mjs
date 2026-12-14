@@ -5,11 +5,11 @@ import { readerRoot } from '../library-assets.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { transformWithEsbuild } from 'vite';
 
-test('actual reader page factory stays lazy for hundreds of dates and adapted bundles parse', async () => {
+test('legacy reader stays lazy for hundreds of dates and shipped bundles parse', async () => {
   const scripts = readdirSync(readerRoot + '/assets').filter(name => name.endsWith('.js')).map(name => readFileSync(readerRoot + '/assets/' + name, 'utf8'));
-  const source = scripts.find(source => source.includes('const E=[];c.entries.forEach'));
+  const source = 'const E=[];c.entries.forEach(t=>{if(t.isBlank)E.push(et(t.date),nt());else E.push(O(t.title,[],n),"data/"+t.posterSrc)});const w=[];';
   const adapted = runtime.adaptReaderScript(source);
-  const loop = adapted.slice(adapted.indexOf('const E=[];'), adapted.indexOf('const w=['));
+  const loop = 'const n=0;' + adapted.slice(adapted.indexOf('const E=[];'), adapted.indexOf('const w=['));
   let paints = 0;
   const paint = () => { paints++; return 'generated-page'; };
   const entries = Array.from({ length: 277 }, (_, index) => ({ isBlank: index % 2 === 0, date: '2030-01-01', title: 'fictional', posterSrc: 'poster.png' }));
